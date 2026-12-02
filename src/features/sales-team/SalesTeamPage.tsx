@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import {
   Clock,
-  Eye,
   Pencil,
   Plus,
   Power,
@@ -23,14 +22,13 @@ import {
   SearchBox,
   T,
 } from '../../components/ui'
-import { useSession } from '../../lib/session'
 import { relative } from '../../lib/format'
 import { repHealth, useSalesUsers, useUpdateSalesUser, useDeleteSalesUser, type SalesUserData } from './api'
 import { useLeads } from '../leads/api'
 import { useTasks } from '../tasks/api'
 import { SalesUserModal } from './SalesUserModal'
 
-function IconBtn({ label, onClick, icon: I, cls = 'hover:text-slate-800 hover:bg-slate-100' }: { label: string; onClick: () => void; icon: typeof Eye; cls?: string }) {
+function IconBtn({ label, onClick, icon: I, cls = 'hover:text-slate-800 hover:bg-slate-100' }: { label: string; onClick: () => void; icon: typeof Pencil; cls?: string }) {
   return (
     <button type="button" onClick={onClick} title={label} aria-label={label} className={`rounded-md p-1.5 text-slate-400 transition-colors ${cls}`}>
       <I className="size-4" />
@@ -52,7 +50,6 @@ export function HealthBadges({ id }: { id: string }) {
 
 export function SalesTeamPage() {
   const nav = useNavigate()
-  const { startImpersonating } = useSession()
   const { data: users = [], isLoading, error } = useSalesUsers()
   useLeads() // subscribe so follow-up health follows every write
   useTasks()
@@ -95,18 +92,6 @@ export function SalesTeamPage() {
     ) {
       await deleteMutation.mutateAsync(u.id)
     }
-  }
-
-  const handleViewAs = (u: SalesUserData) => {
-    startImpersonating({
-      id: u.id,
-      full_name: u.full_name,
-      email: u.email,
-      phone: u.phone,
-      role: 'sales',
-      active: u.active,
-    })
-    nav('/sales')
   }
 
   return (
@@ -285,14 +270,6 @@ export function SalesTeamPage() {
 
                     <td className={`${T.td} text-right`} onClick={e => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleViewAs(u)}
-                          title="View as this user"
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 transition-colors"
-                        >
-                          <Eye className="size-3.5" /> View as
-                        </button>
                         <IconBtn label="Edit user" onClick={() => { setEditingUser(u); setModalOpen(true) }} icon={Pencil} />
                         <IconBtn
                           label={u.active ? 'Deactivate' : 'Reactivate'}

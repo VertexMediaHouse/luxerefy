@@ -4,7 +4,6 @@ import {
   CalendarDays,
   Check,
   Clock,
-  Eye,
   Mail,
   Phone,
   Plus,
@@ -23,7 +22,6 @@ import {
   T,
   Tabs,
 } from '../../components/ui'
-import { useSession } from '../../lib/session'
 import { relative, dateTime } from '../../lib/format'
 import { stagesOf } from '../../lib/stages'
 import { db } from '../../lib/db'
@@ -40,7 +38,6 @@ import type { Task } from '../../lib/types'
 export function SalesUserDetailPage() {
   const { id = '' } = useParams()
   const nav = useNavigate()
-  const { startImpersonating } = useSession()
   const { data, isLoading } = useSalesUserDetail(id)
 
   const setTaskStatus = useSetTaskStatus()
@@ -79,18 +76,6 @@ export function SalesUserDetailPage() {
   const stages = stagesOf('pl-1')
   const stageCounts = Object.fromEntries(stages.map(s => [s.id, leads.filter(l => l.status === s.id).length]))
 
-  const handleViewAs = () => {
-    startImpersonating({
-      id: user.id,
-      full_name: user.full_name,
-      email: user.email,
-      phone: user.phone,
-      role: 'sales',
-      active: user.active,
-    })
-    nav('/sales')
-  }
-
   return (
     <>
       <PageHeader
@@ -101,9 +86,6 @@ export function SalesUserDetailPage() {
           <div className="flex items-center gap-2">
             <Button onClick={() => setTaskEdit('new')}>
               <Plus className="size-4" /> Assign task
-            </Button>
-            <Button variant="secondary" onClick={handleViewAs}>
-              <Eye className="size-4 text-blue-600" /> View as this user
             </Button>
             <Button variant="secondary" onClick={() => setEditModalOpen(true)}>
               Edit user

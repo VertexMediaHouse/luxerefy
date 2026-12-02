@@ -1,8 +1,8 @@
 import { useState, type ComponentType, type PointerEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Activity, ArrowDownRight, ArrowUpRight, Award, Building2, CalendarCheck, CalendarClock, CheckSquare, Eye, LifeBuoy, Target, TrendingUp, UserCheck, Users } from 'lucide-react'
+import { Activity, ArrowDownRight, ArrowUpRight, Award, Building2, CalendarCheck, CalendarClock, CheckSquare, LifeBuoy, Target, TrendingUp, UserCheck, Users } from 'lucide-react'
 import { Avatar, Badge, Button, Card, CardHeader, Empty, HeaderLink, Loading, PageHeader, Segmented, inlineInputCls } from '../../components/ui'
-import { useSession, useUser } from '../../lib/session'
+import { useUser } from '../../lib/session'
 import { CATEGORIES, CATEGORY_LABEL, GOAL_PERIOD_LABEL, LEAD_CUTS, SEGMENTS, SEGMENT_LABEL, TASK_KIND_LABEL, type LeadCut } from '../../lib/labels'
 import { inr, shortDate } from '../../lib/format'
 import type { PropertyCategory, PropertySegment } from '../../lib/types'
@@ -136,7 +136,6 @@ const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
 export function DashboardPage() {
   const user = useUser()
   const nav = useNavigate()
-  const { startImpersonating } = useSession()
   const { data: d } = useDashboard()
   const { data: tasks } = useTasks()
   const { data: goals } = useGoals()
@@ -384,29 +383,9 @@ export function DashboardPage() {
                         <div className="text-[11px] text-slate-400">{u.assigned_leads_count} assigned leads</div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-4">
-                      <div className="text-right">
-                        <div className="font-bold text-emerald-600">{u.won_deals} Won</div>
-                        <div className="text-[11px] text-slate-400">{u.conversion_rate}% rate</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          startImpersonating({
-                            id: u.id,
-                            full_name: u.full_name,
-                            email: u.email,
-                            phone: u.phone,
-                            role: 'sales',
-                            active: u.active,
-                          })
-                          nav('/sales')
-                        }}
-                        className="rounded p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50"
-                        title="View as sales rep"
-                      >
-                        <Eye className="size-4" />
-                      </button>
+                    <div className="text-right">
+                      <div className="font-bold text-emerald-600">{u.won_deals} Won</div>
+                      <div className="text-[11px] text-slate-400">{u.conversion_rate}% rate</div>
                     </div>
                   </div>
                 ))
