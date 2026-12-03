@@ -8,7 +8,7 @@ import { Eye, EyeOff, KeyRound } from 'lucide-react'
 const HERO = 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=1600&q=80&auto=format&fit=crop'
 
 export function LoginPage() {
-  const { user, blocked, signIn, signOut, mustChangePassword, changePassword } = useSession()
+  const { user, blocked, loadFailed, signIn, signOut, mustChangePassword, changePassword } = useSession()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [show, setShow] = useState(false)
@@ -33,9 +33,13 @@ export function LoginPage() {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
     setBusy(true)
-    setError((await signIn(String(f.get('email')).trim().toLowerCase(), String(f.get('password')))) ?? '')
-    setBusy(false)
+    setError('')
+    const err = await signIn(String(f.get('email')).trim().toLowerCase(), String(f.get('password')))
+    // On success stay busy: the account still has to load before the redirect, and a re-enabled
+    // button in the meantime looks like nothing happened. `blocked` ends the wait if access is refused.
+    if (err) { setError(err); setBusy(false) }
   }
+  const waiting = busy && !blocked
 
   const handlePasswordChange = async (e: FormEvent) => {
     e.preventDefault()
@@ -126,9 +130,9 @@ export function LoginPage() {
                 <Field label="Password">
                   <div className="relative"><input name="password" type={show ? 'text' : 'password'} required autoComplete="current-password" className={inputCls + ' pr-10'} placeholder="••••••••" />{eye}</div>
                 </Field>
-                <ErrorText error={error || (blocked ? 'This account has no active CRM access. Contact your administrator.' : '')} />
-                <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
-                {blocked && <button type="button" onClick={signOut} className="w-full text-sm text-slate-500 underline">Sign out</button>}
+                <ErrorText error={error || (blocked ? (loadFailed ? 'Could not load your account. Check your connection and try again.' : 'This account has no active CRM access. Contact your administrator.') : '')} />
+                <Button type="submit" className="w-full" disabled={waiting}>{waiting ? 'Signing in…' : 'Sign in'}</Button>
+                {blocked && <button type="button" onClick={() => { setBusy(false); signOut() }} className="w-full text-sm text-slate-500 underline">Sign out</button>}
               </form>
             </>
           )}

@@ -16,6 +16,8 @@ interface Ctx {
   stopImpersonating: () => void
   /** Signed in but no active profile row (deactivated). */
   blocked: boolean
+  /** The last load from Supabase failed, so `blocked` may only mean the profile never arrived. */
+  loadFailed: boolean
   mustChangePassword: boolean
   changePassword: (newPassword: string) => Promise<string | null>
   signIn: (email: string, password: string) => Promise<string | null>
@@ -37,14 +39,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // synchronously, with no hook to suspend on.
   const [ready, setReady] = useState(false)
   const [profiles, setProfiles] = useState<Profile[]>(db.profiles)
+  const [loadFailed, setLoadFailed] = useState(false)
   const qc = useQueryClient()
 
   useEffect(() => {
     let live = true
+    // Syncs overlap (boot check, sign-in, sign-out). The last one started wins, not the last to finish:
+    // otherwise a slow load for a revoked session can land after the sign-out and log it back in.
+    let gen = 0
+    let current: string | null = null
     const sync = async (id: string | null) => {
+      const mine = ++gen
+      current = id
       // A failed refresh (project unreachable) must not leave the app stuck on a blank screen.
-      await refresh().catch(e => console.error('Supabase load failed:', e))
-      if (!live) return
+      const failed = await refresh().then(() => false, e => (console.error('Supabase load failed:', e), true))
+      if (!live || mine !== gen) return
+      setLoadFailed(failed)
       setProfiles([...db.profiles])
       setUserId(id)
       if (!id) clearImpersonation()
@@ -52,14 +62,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setReady(true)
     }
     supabase.auth.getSession().then(async ({ data, error }) => {
-      // A stale saved session (revoked, password changed, user deleted) makes the token refresh 400.
-      // Drop it locally so the next load starts clean at the login screen instead of retrying it.
-      if (error) await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
-      void sync(error ? null : data.session?.user.id ?? null)
+      // getSession() trusts the saved token. Ask the server once whether the session is still alive:
+      // a revoked one (signed out elsewhere, password changed, user deleted) must land on the login
+      // screen, not half-work with data reads passing and the admin API refusing it.
+      const dead = !error && data.session && (await supabase.auth.getUser()).error?.name === 'AuthSessionMissingError'
+      if (error || dead) await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
+      void sync(error || dead ? null : data.session?.user.id ?? null)
     })
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) void sync(session.user.id)
-      else { qc.clear(); void sync(null) }
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      const id = session?.user.id ?? null
+      // INITIAL_SESSION is the getSession() check above. TOKEN_REFRESHED, USER_UPDATED and the SIGNED_IN
+      // fired on every tab refocus keep the same user: a full re-pull there only doubles other refreshes.
+      if (event === 'INITIAL_SESSION' || id === current) return
+      if (!id) qc.clear()
+      // Deferred: supabase-js runs this callback inside its auth lock, and refresh() queries through it.
+      setTimeout(() => void sync(id), 0)
     })
     return () => { live = false; sub.subscription.unsubscribe() }
   }, [qc])
@@ -116,7 +133,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signOut = () => {
     clearImpersonation()
-    void supabase.auth.signOut()
+    // Local only: the default ('global') revokes this account's sessions on every device, which
+    // leaves other tabs reading data but refused by the admin API ("Auth session missing!").
+    void supabase.auth.signOut({ scope: 'local' })
   }
 
   if (!ready) return null
@@ -130,6 +149,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         startImpersonating,
         stopImpersonating,
         blocked: !!userId && !actualUser,
+        loadFailed,
         mustChangePassword,
         changePassword,
         signIn,
