@@ -121,6 +121,7 @@ export interface Ticket {
   raised_by: string; assigned_to?: string | null
   sla_due_at?: string; escalation_level?: number; escalated_at?: string | null
   in_progress_at: string | null; resolved_at: string | null; created_at: string
+  images?: string[] // public URLs in the ticket-images bucket (older tickets: JPEG data URLs)
 }
 
 /** One target per (period, metric, user_id). Progress is always measured against the period in progress. */

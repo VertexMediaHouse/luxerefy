@@ -29,8 +29,10 @@ $sb = fn($path, $bearer = null) => call($SB_URL . $path, 'GET', ["apikey: $SB_KE
 $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
 $token = preg_replace('/^Bearer /', '', $auth);
 [, $me] = $token ? $sb('/auth/v1/user', $token) : [0, null];
-$id = json_decode(file_get_contents('php://input'), true)['id'] ?? '';
-[, $rows] = $sb('/rest/v1/tickets?select=number,title,description,raised_by&id=eq.' . rawurlencode($id));
+$in = json_decode(file_get_contents('php://input'), true) ?? [];
+$id = $in['id'] ?? '';
+$updated = !empty($in['updated']);
+[, $rows] = $sb('/rest/v1/tickets?select=number,title,description,raised_by,images&id=eq.' . rawurlencode($id));
 $t = $rows[0] ?? null;
 if (empty($me['id']) || !$t || $t['raised_by'] !== $me['id']) out(403, ['error' => 'Not your ticket']);
 [, $p] = $sb('/rest/v1/profiles?select=full_name&id=eq.' . rawurlencode($me['id']));
@@ -38,7 +40,11 @@ if (empty($me['id']) || !$t || $t['raised_by'] !== $me['id']) out(403, ['error' 
 [$code, $res] = call('https://api.resend.com/emails', 'POST', ["Authorization: Bearer $RESEND", 'Content-Type: application/json'], [
     'from' => $env('TICKET_EMAIL_FROM', 'Luxerefy CRM <onboarding@resend.dev>'),
     'to' => $env('TICKET_EMAIL_TO', 'dhrumil@vertexmediahouse.com'),
-    'subject' => "[Ticket #{$t['number']}] {$t['title']}",
-    'text' => $t['description'] . "\n\n— Raised by " . ($p[0]['full_name'] ?? $me['email']),
+    'subject' => "[Ticket #{$t['number']}]" . ($updated ? ' (updated)' : '') . " {$t['title']}",
+    'text' => $t['description'] . "\n\n— " . ($updated ? 'Updated' : 'Raised') . ' by ' . ($p[0]['full_name'] ?? $me['email']),
+    // images are public URLs (Resend fetches them); tickets raised before the bucket hold data URLs.
+    'attachments' => array_map(fn($u, $i) => ['filename' => 'image-' . ($i + 1) . '.jpg'] + (str_starts_with($u, 'data:')
+        ? ['content' => explode(',', $u, 2)[1] ?? '']
+        : ['path' => $u]), $t['images'] ?? [], array_keys($t['images'] ?? [])),
 ]);
 $code < 300 ? out(200, ['success' => true]) : out(502, ['error' => $res['message'] ?? 'Email failed']);

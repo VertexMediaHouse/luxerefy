@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react'
-import { CheckCircle2, Headphones, LifeBuoy, Plus } from 'lucide-react'
+import { useState, type ClipboardEvent, type FormEvent } from 'react'
+import { CheckCircle2, Headphones, ImagePlus, LifeBuoy, Pencil, Plus, X } from 'lucide-react'
 import { Badge, Button, Card, Empty, ErrorText, Field, inputCls, Loading, Modal, PageHeader, RecordCount, T, Tabs, Toolbar } from '../../components/ui'
 import { TICKET_STATUS_LABEL, TICKET_STATUS_TONE } from '../../lib/labels'
 import { dateTime, relative } from '../../lib/format'
+import { useUser } from '../../lib/session'
 import type { TicketStatus } from '../../lib/types'
-import { useCreateTicket, useDeleteTicket, useTickets, useUpdateTicket, type TicketRow } from './api'
+import { useCreateTicket, useDeleteTicket, useEditTicket, useTickets, useUpdateTicket, type TicketRow } from './api'
 
 export const ticketNo = (n: number) => `#TK-${String(n).padStart(3, '0')}`
 
@@ -96,7 +97,7 @@ export function TicketsPage() {
       </Card>
 
       <Modal open={raising} onClose={() => setRaising(false)} title="Raise a ticket" wide>
-        <RaiseForm onDone={() => setRaising(false)} />
+        <TicketForm onDone={() => setRaising(false)} />
       </Modal>
       <Modal open={!!open} onClose={() => setOpenId(null)} title={open ? `${ticketNo(open.number)}: ${open.title}` : ''} wide>
         {open && <TicketDetail t={open} onDeleted={() => setOpenId(null)} />}
@@ -106,8 +107,11 @@ export function TicketsPage() {
 }
 
 function TicketDetail({ t, onDeleted }: { t: TicketRow; onDeleted: () => void }) {
+  const user = useUser()
   const update = useUpdateTicket()
   const del = useDeleteTicket()
+  const [editing, setEditing] = useState(false)
+  if (editing) return <TicketForm t={t} onDone={() => setEditing(false)} />
   const steps = [
     { at: t.created_at, label: `Raised by ${t.raised_by_name ?? 'User'}`, icon: Plus, done: true },
     { at: t.in_progress_at, label: 'Work started', icon: Headphones, done: !!t.in_progress_at },
@@ -134,6 +138,15 @@ function TicketDetail({ t, onDeleted }: { t: TicketRow; onDeleted: () => void })
           </p>
         </div>
       </div>
+
+      {!!t.images?.length && (
+        <div>
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">Images</h4>
+          <div className="space-y-3">
+            {t.images.map((src, i) => <img key={i} src={src} alt={`Attachment ${i + 1}`} className="w-full rounded-lg border border-slate-200" />)}
+          </div>
+        </div>
+      )}
 
       <div>
         <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Activity History</h4>
@@ -170,6 +183,11 @@ function TicketDetail({ t, onDeleted }: { t: TicketRow; onDeleted: () => void })
         <Button variant="danger" disabled={del.isPending} onClick={() => confirm('Delete this ticket?') && del.mutate(t.id, { onSuccess: onDeleted })}>
           Delete
         </Button>
+        {t.raised_by === user.id && (
+          <Button variant="secondary" onClick={() => setEditing(true)}>
+            <Pencil className="size-4" /> Edit
+          </Button>
+        )}
         {t.status === 'pending' && (
           <Button variant="secondary" onClick={() => update.mutate({ id: t.id, status: 'in_progress' })}>
             Start work
@@ -190,26 +208,66 @@ function TicketDetail({ t, onDeleted }: { t: TicketRow; onDeleted: () => void })
   )
 }
 
-function RaiseForm({ onDone }: { onDone: () => void }) {
+const MAX_IMAGES = 5
+
+/**
+ * Images are saved inline on the ticket row, so shrink them first (a screenshot lands around 100-300 KB).
+ * ponytail: data URLs in tickets.images, like properties.images. Move to a storage bucket if tickets get heavy.
+ */
+async function shrink(file: File): Promise<string> {
+  const img = await createImageBitmap(file)
+  const k = Math.min(1, 1600 / Math.max(img.width, img.height))
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) })
+  const g = c.getContext('2d')!
+  g.fillStyle = '#fff' // JPEG has no alpha: transparent PNG areas would turn black
+  g.fillRect(0, 0, c.width, c.height)
+  g.drawImage(img, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.8)
+}
+
+/** Raise a ticket, or edit one already raised (`t`). */
+function TicketForm({ t, onDone }: { t?: TicketRow; onDone: () => void }) {
   const create = useCreateTicket()
+  const edit = useEditTicket()
+  const saving = t ? edit : create
+  const [images, setImages] = useState<string[]>(t?.images ?? [])
+  const [adding, setAdding] = useState(false)
+  const [imgError, setImgError] = useState('')
+
+  const addFiles = async (files: File[]) => {
+    const picked = files.filter(f => f.type.startsWith('image/'))
+    if (!picked.length) return
+    setAdding(true)
+    setImgError('')
+    try {
+      const urls = await Promise.all(picked.map(shrink))
+      setImages(prev => [...prev, ...urls].slice(0, MAX_IMAGES))
+    } catch {
+      setImgError('That image could not be read. Try a PNG or JPG.')
+    } finally {
+      setAdding(false)
+    }
+  }
+  const paste = (e: ClipboardEvent) => {
+    const files = [...e.clipboardData.files]
+    if (files.some(f => f.type.startsWith('image/'))) { e.preventDefault(); void addFiles(files) }
+  }
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    const title = String(f.get('title') ?? '').trim()
-    const description = String(f.get('description') ?? '').trim()
-    create.mutate(
-      { title, description },
-      { onSuccess: onDone },
-    )
+    const input = { title: String(f.get('title') ?? ''), description: String(f.get('description') ?? ''), images }
+    if (t) edit.mutate({ id: t.id, ...input }, { onSuccess: onDone })
+    else create.mutate(input, { onSuccess: onDone })
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form onSubmit={submit} onPaste={paste} className="space-y-4">
       <Field label="Subject *">
         <input
           name="title"
           required
+          defaultValue={t?.title}
           className={inputCls}
           placeholder="What is the issue or request?"
           autoFocus
@@ -220,17 +278,52 @@ function RaiseForm({ onDone }: { onDone: () => void }) {
           name="description"
           required
           rows={5}
+          defaultValue={t?.description}
           className={inputCls}
           placeholder="Describe the issue or details here..."
         />
       </Field>
+      <div>
+        <span className="mb-1.5 block text-xs font-medium text-slate-600">Images / screenshots</span>
+        <div className="flex flex-wrap gap-2">
+          {images.map((src, i) => (
+            <div key={i} className="relative">
+              <img src={src} alt={`Attachment ${i + 1}`} className="size-20 rounded-lg border border-slate-200 object-cover" />
+              <button
+                type="button"
+                aria-label={`Remove image ${i + 1}`}
+                onClick={() => setImages(prev => prev.filter((_, j) => j !== i))}
+                className="absolute -top-1.5 -right-1.5 rounded-full bg-slate-900 p-0.5 text-white hover:bg-red-600"
+              >
+                <X className="size-3" />
+              </button>
+            </div>
+          ))}
+          {images.length < MAX_IMAGES && (
+            <label className="flex size-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-slate-300 text-xs text-slate-500 hover:border-blue-400 hover:text-blue-600 focus-within:border-blue-400">
+              <ImagePlus className="size-5" />
+              {adding ? 'Adding…' : 'Add'}
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                disabled={adding}
+                className="sr-only"
+                onChange={e => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }}
+              />
+            </label>
+          )}
+        </div>
+        <span className="mt-1 block text-xs text-slate-500">Up to {MAX_IMAGES}. You can also paste a screenshot (Ctrl+V).</span>
+        {imgError && <span className="mt-1 block text-xs text-red-600">{imgError}</span>}
+      </div>
       <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-        <ErrorText error={create.error} />
+        <ErrorText error={saving.error} />
         <Button variant="secondary" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={create.isPending}>
-          Raise ticket
+        <Button type="submit" disabled={saving.isPending || adding}>
+          {t ? 'Save changes' : 'Raise ticket'}
         </Button>
       </div>
     </form>

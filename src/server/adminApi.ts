@@ -170,8 +170,8 @@ async function ticketEmail(req: IncomingMessage, res: ServerResponse) {
     const sb = getSupabaseAdmin()
     const token = req.headers.authorization?.replace(/^Bearer /, '')
     const user = token ? (await sb.auth.getUser(token)).data.user : null
-    const { id } = await parseBody(req)
-    const { data: t } = await sb.from('tickets').select('number, title, description, raised_by').eq('id', id).single()
+    const { id, updated } = await parseBody(req)
+    const { data: t } = await sb.from('tickets').select('number, title, description, raised_by, images').eq('id', id).single()
     if (!user || !t || t.raised_by !== user.id) return sendJson(res, 403, { error: 'Not your ticket' })
     const { data: p } = await sb.from('profiles').select('full_name').eq('id', user.id).single()
     const r = await fetch('https://api.resend.com/emails', {
@@ -180,8 +180,10 @@ async function ticketEmail(req: IncomingMessage, res: ServerResponse) {
       body: JSON.stringify({
         from: env.TICKET_EMAIL_FROM || 'Luxerefy CRM <onboarding@resend.dev>',
         to: env.TICKET_EMAIL_TO || 'dhrumil@vertexmediahouse.com',
-        subject: `[Ticket #${t.number}] ${t.title}`,
-        text: `${t.description}\n\n— Raised by ${p?.full_name ?? user.email}`,
+        subject: `[Ticket #${t.number}]${updated ? ' (updated)' : ''} ${t.title}`,
+        text: `${t.description}\n\n— ${updated ? 'Updated' : 'Raised'} by ${p?.full_name ?? user.email}`,
+        // images are public URLs (Resend fetches them); tickets raised before the bucket hold data URLs.
+        attachments: ((t.images ?? []) as string[]).map((u, i) => ({ filename: `image-${i + 1}.jpg`, ...(u.startsWith('data:') ? { content: u.split(',')[1] } : { path: u }) })),
       }),
     })
     const body: any = await r.json().catch(() => ({}))
