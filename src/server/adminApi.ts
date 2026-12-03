@@ -26,14 +26,18 @@ function sendJson(res: ServerResponse, status: number, body: any) {
   res.end(JSON.stringify(body))
 }
 
-/** The caller's profile if their bearer token is valid and they are an active manager; otherwise null. */
+/** The caller's profile if they are an active manager; otherwise the exact reason they are refused. */
 async function authorize(sb: SupabaseClient, req: IncomingMessage) {
   const token = req.headers.authorization?.replace(/^Bearer /, '')
-  if (!token) return null
-  const { data } = await sb.auth.getUser(token)
-  if (!data.user) return null
-  const { data: p } = await sb.from('profiles').select('id, role, active, must_change_password').eq('id', data.user.id).single()
-  return p && p.active && !p.must_change_password && MANAGER_ROLES.includes(p.role) ? p : null
+  if (!token) return { error: 'No sign-in token reached the server. Sign out and back in.' }
+  const { data, error: authErr } = await sb.auth.getUser(token)
+  if (!data.user) return { error: `Sign-in token rejected: ${authErr?.message ?? 'unknown'}. Check SUPABASE_SERVICE_ROLE_KEY, or sign in again.` }
+  const { data: p, error: profErr } = await sb.from('profiles').select('id, role, active, must_change_password').eq('id', data.user.id).single()
+  if (!p) return { error: `Could not read your profile: ${profErr?.message ?? 'not found'}. Check SUPABASE_SERVICE_ROLE_KEY.` }
+  if (!p.active) return { error: 'Your account is inactive.' }
+  if (p.must_change_password) return { error: 'Set a new password first.' }
+  if (!MANAGER_ROLES.includes(p.role)) return { error: `Managers only (your role is "${p.role}").` }
+  return { caller: p }
 }
 
 /** Deactivating bans the login and frees the rep's leads back to the unassigned pool. */
@@ -54,8 +58,9 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   try {
     const sb = getSupabaseAdmin()
-    const caller = await authorize(sb, req)
-    if (!caller) return sendJson(res, 403, { error: 'Managers only' })
+    const auth = await authorize(sb, req)
+    if (!auth.caller) return sendJson(res, 403, { error: auth.error })
+    const caller = auth.caller
 
     if (pathname === '/api/admin/sales-users' && method === 'GET') {
       // ponytail: one page of 1000 auth users; loop on `page` if the team ever gets that big.

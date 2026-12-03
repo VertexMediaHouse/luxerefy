@@ -54,12 +54,13 @@ function set_active($id, $active) {
 // ── Caller must be an active manager ──
 $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
 $token = preg_replace('/^Bearer /', '', $auth);
-if (!$token) out(403, ['error' => 'Managers only']);
+if (!$token) out(403, ['error' => 'No sign-in token reached the server. Sign out and back in.']);
 $me = sb('/auth/v1/user', 'GET', null, $token);
 $caller = profile($me['id'] ?? '');
-if (!$caller || !$caller['active'] || $caller['must_change_password'] || !in_array($caller['role'], ['owner', 'admin', 'manager'], true)) {
-    out(403, ['error' => 'Managers only']);
-}
+if (!$caller) out(403, ['error' => 'Could not read your profile. Check SUPABASE_SERVICE_ROLE_KEY.']);
+if (!$caller['active']) out(403, ['error' => 'Your account is inactive.']);
+if ($caller['must_change_password']) out(403, ['error' => 'Set a new password first.']);
+if (!in_array($caller['role'], ['owner', 'admin', 'manager'], true)) out(403, ['error' => 'Managers only (your role is "' . $caller['role'] . '").']);
 
 $method = $_SERVER['REQUEST_METHOD'];
 $input = json_decode(file_get_contents('php://input'), true) ?: [];
