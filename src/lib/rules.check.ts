@@ -18,7 +18,7 @@ assert.equal(parse99acres('no number here'), null)
 const p = (id: string, role: Profile['role']): Profile => ({ id, role, full_name: id, email: '', phone: '', active: true })
 const owner = p('owner', 'owner')
 const t: Tables = {
-  profiles: [owner], contacts: [], properties: [], leads: [], lead_activities: [], tasks: [], tickets: [], documents: [], goals: [],
+  profiles: [owner], contacts: [], properties: [], lead_sources: [], leads: [], lead_activities: [], tasks: [], tickets: [], documents: [], goals: [],
   pipelines: [{ id: 'pl-1', name: 'Sales pipeline', position: 0, created_at: '' }], stages: [],
 }
 

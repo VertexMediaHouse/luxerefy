@@ -147,7 +147,7 @@ export function seed(): Tables {
   ]
 
   const t: Tables = {
-    profiles, properties, contacts: [], leads: [], lead_activities: [], tasks: [], tickets: [], documents: [], goals: [],
+    profiles, properties, contacts: [], lead_sources: [], leads: [], lead_activities: [], tasks: [], tickets: [], documents: [], goals: [],
     doc_folders: [
       { id: 'f-clients', name: 'Client Files', parent_id: null, color: 'blue', icon: 'folder', created_at: at(-1000) },
       { id: 'f-c-isha', name: 'Isha Trivedi', parent_id: 'f-clients', color: 'blue', icon: 'user', created_at: at(-800) },

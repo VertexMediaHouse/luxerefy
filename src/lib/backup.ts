@@ -15,7 +15,7 @@ const REQUIRED = [
   'leads', 'lead_activities', 'tasks', 'tickets', 'documents',
 ] as const
 /** Exported and restored when present. Older backups predate these, so they are optional. */
-export const TABLES = [...REQUIRED, 'doc_folders', 'goals'] as const
+export const TABLES = [...REQUIRED, 'doc_folders', 'goals', 'lead_sources'] as const
 
 export interface BackupFile { version: number; taken_at: string; tables: Tables }
 

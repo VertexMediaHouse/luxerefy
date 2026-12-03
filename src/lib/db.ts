@@ -5,9 +5,10 @@
 // narrows to public properties — every other table simply comes back empty.
 import { supabase } from './supabase'
 import type { Tables } from './types'
+import { syncSources } from './labels'
 
 export const db: Tables = {
-  profiles: [], contacts: [], properties: [], pipelines: [], stages: [], leads: [],
+  profiles: [], contacts: [], properties: [], pipelines: [], stages: [], lead_sources: [], leads: [],
   lead_activities: [], tasks: [], tickets: [], documents: [], doc_folders: [], goals: [],
 }
 
@@ -18,8 +19,13 @@ const TABLES = Object.keys(db) as (keyof Tables)[]
 const seq: Partial<Record<keyof Tables, number>> = {}
 export async function refresh(tables: readonly (keyof Tables)[] = TABLES) {
   const mine = tables.map(t => (seq[t] = (seq[t] ?? 0) + 1))
-  const results = await Promise.all(tables.map(selectAll))
-  results.forEach((rows, i) => { if (seq[tables[i]] === mine[i]) (db[tables[i]] as unknown[]) = rows })
+  // Settled, not all: one failing table (e.g. a migration not run yet) must not leave profiles
+  // empty and lock every user out. Good tables still land; the failure is thrown afterwards.
+  const results = await Promise.allSettled(tables.map(selectAll))
+  results.forEach((r, i) => { if (r.status === 'fulfilled' && seq[tables[i]] === mine[i]) (db[tables[i]] as unknown[]) = r.value })
+  if (tables.includes('lead_sources')) syncSources(db.lead_sources)
+  const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+  if (failed.length) throw new Error(failed.map(f => (f.reason as Error).message).join('; '))
 }
 
 /** Tables named in supabase.from() since the last take(), so a write re-pulls only what it touched. */
@@ -29,6 +35,7 @@ supabase.from = ((t: keyof Tables) => (touched.add(t), from(t))) as typeof supab
 /** FK cascades and set-nulls in schema.sql: a write to the key changes these tables too. */
 const DEPENDS: Partial<Record<keyof Tables, (keyof Tables)[]>> = {
   pipelines: ['stages', 'leads'],
+  lead_sources: ['leads'],
   contacts: ['leads', 'lead_activities', 'tasks', 'tickets', 'documents'],
   leads: ['lead_activities', 'tasks', 'tickets', 'documents'],
   doc_folders: ['documents'],
@@ -145,7 +152,7 @@ export async function captureRemote(rows: object[]): Promise<CaptureResult[]> {
  */
 export async function replaceAll(tables: Partial<Tables>) {
   const order: (keyof Tables)[] = [
-    'pipelines', 'stages', 'contacts', 'properties', 'leads',
+    'pipelines', 'stages', 'lead_sources', 'contacts', 'properties', 'leads',
     'lead_activities', 'tasks', 'tickets', 'doc_folders', 'documents', 'goals',
   ]
   for (const t of [...order].reverse())

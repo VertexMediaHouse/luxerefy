@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Info } from 'lucide-react'
 import { Button, buttonCls, ErrorText, Field, inputCls, Modal } from '../../components/ui'
-import { LEAD_TYPES, LEAD_TYPE_LABEL, SOURCE_LABEL } from '../../lib/labels'
+import { LEAD_TYPES, LEAD_TYPE_LABEL, pickableSources } from '../../lib/labels'
 import type { Lead, LeadSource, LeadType } from '../../lib/types'
 import { useProperties } from '../properties/api'
 import { useCreateLead } from './api'
@@ -74,7 +74,7 @@ function NewLeadForm({ onClose, assignTo, base }: { onClose: () => void; assignT
       <Field label="Email"><input name="email" type="email" className={inputCls} /></Field>
       <Field label="Source">
         <select value={source} onChange={e => setSource(e.target.value as LeadSource)} className={inputCls}>
-          {Object.entries(SOURCE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          {pickableSources().map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
       </Field>
       {source === 'referral' && (

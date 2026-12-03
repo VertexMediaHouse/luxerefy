@@ -1,11 +1,31 @@
-import type { DocFolder, GoalMetric, GoalPeriod, LeadSource, LeadType, PropertyCategory, PropertySegment, PropertyStatus, Role, TaskKind, TicketPriority, TicketStatus, Tone } from './types'
+import type { DocFolder, GoalMetric, GoalPeriod, LeadSource, LeadSourceRow, LeadType, PropertyCategory, PropertySegment, PropertyStatus, Role, TaskKind, TicketPriority, TicketStatus, Tone } from './types'
 
 // Lead stages are no longer constants - they are rows a manager can edit. See ./stages.ts.
 export type { Tone }
 
+/**
+ * Live map of every lead source, in the manager's order. Starts as the built-ins (so node checks and
+ * anon pages work), then db.ts refills it from the lead_sources table on every refresh.
+ */
 export const SOURCE_LABEL: Record<LeadSource, string> = {
   '99acres': '99acres', magic_bricks: 'Magic Bricks', social_media: 'Social media', website: 'Website', property_page: 'Property page', print_ad: 'Print Ad', jbn: 'JBN',
   referral: 'Referral', walk_in: 'Walk-in', sales_form: 'Sales form', other: 'Other',
+}
+/** Built-in ids are sent by webhooks and forms, so they can be renamed or hidden but never deleted. */
+export const BUILTIN_SOURCES = new Set(Object.keys(SOURCE_LABEL))
+/** Hidden sources still label old leads and stay filterable; they only leave the new-lead picker. */
+export const HIDDEN_SOURCES = new Set<LeadSource>()
+export const pickableSources = () => Object.entries(SOURCE_LABEL).filter(([v]) => !HIDDEN_SOURCES.has(v))
+
+/** Called by db.ts after lead_sources loads. Empty (anon, or table not migrated yet) keeps what's there. */
+export function syncSources(rows: LeadSourceRow[]) {
+  if (!rows.length) return
+  for (const k of Object.keys(SOURCE_LABEL)) delete SOURCE_LABEL[k]
+  HIDDEN_SOURCES.clear()
+  for (const r of [...rows].sort((a, b) => a.position - b.position)) {
+    SOURCE_LABEL[r.id] = r.label
+    if (!r.active) HIDDEN_SOURCES.add(r.id)
+  }
 }
 export const LEAD_TYPE_LABEL: Record<LeadType, string> = {
   apartment: 'Apartment', bungalow: 'Bungalow', villa: 'Villa', weekend_apartment: 'Weekend Apartment', weekend_villa: 'Weekend Villa',

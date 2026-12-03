@@ -9,6 +9,7 @@ import {
   List,
   Plus,
   SlidersHorizontal,
+  Tags,
   Trash2,
   Upload,
   UserCheck,
@@ -43,6 +44,7 @@ import { NewLeadModal } from './LeadModals'
 import { ImportLeadsModal } from './ImportModal'
 import { ShareFormModal } from './ShareFormModal'
 import { LeadAssignmentModal } from './LeadAssignmentModal'
+import { SourcesModal } from './SourcesModal'
 import { useProperties } from '../properties/api'
 import { usePipelines } from '../pipeline/api'
 import { useSalesUsers } from '../sales-team/api'
@@ -92,6 +94,7 @@ export function LeadsPage() {
   const [modal, setModal] = useState<'new' | 'import' | 'assign' | null>(null)
   const [setupOpen, setSetupOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [sourcesOpen, setSourcesOpen] = useState(false)
   const [rawSelected, setSelectedIds] = useState<Set<string>>(new Set())
   const delMany = useDeleteLeads()
 
@@ -143,6 +146,18 @@ export function LeadsPage() {
       )
     }
   }, [params, setParams])
+
+  // Filters live in the URL. Remember them for this tab so opening a lead and coming back
+  // (sidebar link, Back button) brings them back instead of resetting.
+  const filtersKey = `luxerefy-leads-filters:${root}`
+  useEffect(() => {
+    const saved = sessionStorage.getItem(filtersKey)
+    if (saved && !params.toString()) setParams(new URLSearchParams(saved), { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    sessionStorage.setItem(filtersKey, params.toString())
+  }, [filtersKey, params])
 
   if (!leads || !pipes) return <Loading />
 
@@ -215,6 +230,11 @@ export function LeadsPage() {
         {!isSalesMode && (
           <Button variant="secondary" onClick={() => setSetupOpen(true)}>
             <SlidersHorizontal className="size-4 text-slate-500" /> Customise pipeline
+          </Button>
+        )}
+        {!isSalesMode && (
+          <Button variant="secondary" onClick={() => setSourcesOpen(true)}>
+            <Tags className="size-4 text-slate-500" /> Customise sources
           </Button>
         )}
         {!isSalesMode && (
@@ -541,6 +561,7 @@ export function LeadsPage() {
       <ImportLeadsModal open={modal === 'import'} onClose={() => setModal(null)} />
       <NewLeadModal open={modal === 'new'} onClose={() => setModal(null)} />
       <ShareFormModal open={shareOpen} onClose={() => setShareOpen(false)} />
+      <SourcesModal open={sourcesOpen} onClose={() => setSourcesOpen(false)} />
       {modal === 'assign' && (
         <LeadAssignmentModal
           open={true}

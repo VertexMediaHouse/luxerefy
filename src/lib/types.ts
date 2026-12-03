@@ -3,7 +3,8 @@ export type Role = 'owner' | 'admin' | 'manager' | 'sales'
 export type Tone = 'slate' | 'blue' | 'violet' | 'amber' | 'green' | 'red'
 /** A stage id, not a fixed set: pipelines and their stages are rows now. See `stages.ts`. */
 export type LeadStatus = string
-export type LeadSource = '99acres' | 'magic_bricks' | 'social_media' | 'website' | 'property_page' | 'print_ad' | 'jbn' | 'referral' | 'walk_in' | 'sales_form' | 'other'
+/** A lead_sources id, not a fixed set: managers add their own. See SOURCE_LABEL in labels.ts. */
+export type LeadSource = string
 export type LeadType = 'apartment' | 'bungalow' | 'villa' | 'weekend_apartment' | 'weekend_villa'
 export type ActivityType = 'created' | 'enquiry' | 'call' | 'text' | 'note' | 'status_change' | 'assignment' | 'follow_up'
 export type PropertySegment = 'residential' | 'commercial'
@@ -32,6 +33,9 @@ export interface Profile {
 
 /** A board. The lowest `position` is the default one new enquiries land in. */
 export interface Pipeline { id: string; name: string; position: number; created_at: string }
+
+/** A row of lead_sources. `active: false` hides it from the new-lead picker; old leads keep it. */
+export interface LeadSourceRow { id: string; label: string; position: number; active: boolean }
 
 /** A column of one pipeline. `kind` is carried in the id suffix too — see isOpen in rules.ts. */
 export interface Stage {
@@ -157,7 +161,7 @@ export interface AuditLogEntry {
 }
 
 export interface Tables {
-  profiles: Profile[]; contacts: Contact[]; properties: Property[]; pipelines: Pipeline[]; stages: Stage[]; leads: Lead[]
+  profiles: Profile[]; contacts: Contact[]; properties: Property[]; pipelines: Pipeline[]; stages: Stage[]; lead_sources: LeadSourceRow[]; leads: Lead[]
   lead_activities: LeadActivity[]; tasks: Task[]; tickets: Ticket[]; documents: Doc[]; doc_folders?: DocFolderItem[]; goals: Goal[]
   lead_assignment_history?: LeadAssignmentHistory[]
   lead_groups?: LeadGroup[]
