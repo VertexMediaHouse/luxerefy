@@ -13,7 +13,7 @@ import { weeklyBackup } from '../lib/backup'
 import { Avatar } from './ui'
 
 type Counter = 'leads' | 'tasks' | 'tickets'
-type Item = { to: string; label: string; icon: typeof Users; end?: boolean; count?: Counter }
+type Item = { to: string; label: string; icon: typeof Users; end?: boolean; count?: Counter; ownerOnly?: boolean }
 const MAIN: Item[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/leads', label: 'Leads', icon: Users, count: 'leads' },
@@ -24,7 +24,7 @@ const MAIN: Item[] = [
 ]
 const GROUPS: { group: string; items: Item[] }[] = [
   { group: 'Records', items: [
-    { to: '/contacts', label: 'Contacts', icon: Contact2 },
+    { to: '/contacts', label: 'Contacts', icon: Contact2, ownerOnly: true },
     { to: '/properties', label: 'Properties', icon: Building2 },
     { to: '/documents', label: 'Documents', icon: FileText },
   ] },
@@ -119,7 +119,7 @@ export function Layout() {
             {GROUPS.map(({ group, items }) => (
               <div key={group}>
                 <p className="mb-1 px-3 text-[11px] font-medium tracking-wide text-slate-600 uppercase">{group}</p>
-                <div className="space-y-0.5">{items.map(link)}</div>
+                <div className="space-y-0.5">{items.filter(i => !i.ownerOnly || user.role === 'owner').map(link)}</div>
               </div>
             ))}
           </nav>

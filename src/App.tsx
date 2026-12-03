@@ -39,6 +39,12 @@ function RequireAdmin({ children }: { children: ReactNode }) {
   return actualUser && isManager(actualUser) ? children : <Navigate to="/sales" replace />
 }
 
+/** Owner-only pages inside the admin area (Contacts). */
+function RequireOwner({ children }: { children: ReactNode }) {
+  const { user } = useSession()
+  return user?.role === 'owner' ? children : <Navigate to="/" replace />
+}
+
 /** Sales area: a sales user, or a manager impersonating one. */
 function RequireSales({ children }: { children: ReactNode }) {
   const { user } = useSession()
@@ -68,8 +74,8 @@ export function App() {
         <Route path="properties" element={<PropertiesPage />} />
         <Route path="properties/new" element={<PropertyFormPage />} />
         <Route path="properties/:id" element={<PropertyFormPage />} />
-        <Route path="contacts" element={<ContactsPage />} />
-        <Route path="contacts/:id" element={<ContactDetailPage />} />
+        <Route path="contacts" element={<RequireOwner><ContactsPage /></RequireOwner>} />
+        <Route path="contacts/:id" element={<RequireOwner><ContactDetailPage /></RequireOwner>} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="tasks" element={<TasksPage />} />
         <Route path="goals" element={<GoalsPage />} />
