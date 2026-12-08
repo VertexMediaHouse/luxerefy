@@ -1,5 +1,6 @@
 // Run: npm run check
 import assert from 'node:assert/strict'
+import { SOURCE_LABEL } from '../../lib/labels.ts'
 import { mapHeaders, money, parseRows, range, source } from './importSheet.ts'
 
 // headers: exact alias wins over substring, so "Budget Min" is not read as plain "Budget"
@@ -33,6 +34,11 @@ assert.equal(source('Magic Bricks'), 'magic_bricks')
 assert.equal(source('MagicBricks'), 'magic_bricks')
 assert.equal(source('Housing.com'), 'other', 'an unknown channel is not guessed')
 assert.equal(source(''), 'other')
+// custom sources arrive after module load (syncSources), and must still match
+SOURCE_LABEL['src-vdnb0001'] = 'VDNB Sheet'
+assert.equal(source('VDNB Sheet'), 'src-vdnb0001')
+assert.equal(source('vdnb sheet '), 'src-vdnb0001')
+delete SOURCE_LABEL['src-vdnb0001']
 
 const parsed = parseRows([
   { Name: 'Rohan Mehta', Mobile: '098765 43210', Budget: '6 - 7 Cr', Source: 'Website', City: 'Ahmedabad' },

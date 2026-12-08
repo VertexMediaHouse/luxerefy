@@ -68,13 +68,13 @@ export function range(v: unknown): [number | null, number | null] {
   return [withUnit(parts[0]), withUnit(parts[1])]
 }
 
-const SOURCES = Object.keys(SOURCE_LABEL) as LeadSource[]
-
+/** Reads SOURCE_LABEL on every call: db.ts refills it with the manager's custom sources after load. */
 export function source(v: unknown): LeadSource {
   const n = norm(String(v ?? ''))
   if (!n) return 'other'
-  for (const s of SOURCES) if (norm(s) === n || norm(SOURCE_LABEL[s]) === n) return s
-  for (const s of SOURCES) if (n.includes(norm(s))) return s
+  const sources = Object.keys(SOURCE_LABEL)
+  for (const s of sources) if (norm(s) === n || norm(SOURCE_LABEL[s]) === n) return s
+  for (const s of sources) if (n.includes(norm(s)) || n.includes(norm(SOURCE_LABEL[s]))) return s
   return 'other'
 }
 
