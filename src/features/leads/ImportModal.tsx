@@ -15,7 +15,7 @@ const PREVIEW = 8
 
 const COLUMNS: [SheetField, string][] = [
   ['name', 'Name'], ['phone', 'Phone'], ['email', 'Email'], ['city', 'City'],
-  ['property_interest', 'Interest'], ['budget', 'Budget'], ['source', 'Source'], ['notes', 'Notes'],
+  ['project', 'Project'], ['property_interest', 'Interest'], ['budget', 'Budget'], ['source', 'Source'], ['notes', 'Notes'],
 ]
 
 export function ImportLeadsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -113,7 +113,7 @@ export function ImportLeadsModal({ open, onClose }: { open: boolean; onClose: ()
 
           <p className="text-xs leading-relaxed text-slate-500">
             The first sheet is read and the header row is matched automatically. Recognised columns:{' '}
-            <span className="text-slate-700">Name, Phone, Email, City, Interest, Budget, Source, Notes</span>. Only Phone is required.
+            <span className="text-slate-700">Name, Phone, Email, City, Project, Interest, Budget, Source, Notes</span>. Only Phone is required.
             Budgets may be written as <span className="text-slate-700">2.5 Cr</span>, <span className="text-slate-700">85 L</span> or <span className="text-slate-700">2 – 3 Cr</span>.
           </p>
         </div>

@@ -55,6 +55,14 @@ assert.equal(parsed[1].error, 'No phone number')
 assert.equal(parsed[2].error, 'Not a valid mobile number')
 assert.ok(!parsed[1].input && !parsed[2].input)
 
+// the reported VDNB sheet's headers: Project is the project, Feedback is the notes
+assert.deepEqual(mapHeaders(['Name', 'Phone', 'Project', 'Source', 'Feedback']), {
+  name: 'Name', phone: 'Phone', project: 'Project', source: 'Source', notes: 'Feedback',
+})
+const fb = parseRows([{ Name: 'A', Phone: '9825049047', Project: 'Vraj', Feedback: 'call later' }], 'pl-1')[0].input
+assert.equal(fb?.project, 'Vraj')
+assert.equal(fb?.notes, 'call later')
+
 console.log('importSheet ok')
 
 // Mixed units in one range, and exact headers beating substring ones.

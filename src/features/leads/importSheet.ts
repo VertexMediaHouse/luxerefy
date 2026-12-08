@@ -14,12 +14,13 @@ const ALIASES = {
   phone: ['phone', 'mobile', 'mobileno', 'mobilenumber', 'phoneno', 'phonenumber', 'contactno', 'contactnumber', 'whatsapp', 'whatsappnumber', 'contact'],
   email: ['email', 'emailid', 'emailaddress', 'mail'],
   city: ['city', 'location', 'town'],
-  property_interest: ['propertyinterest', 'interest', 'property', 'project', 'requirement', 'lookingfor', 'enquiryfor', 'configuration', 'config'],
+  project: ['project', 'projectname', 'scheme'],
+  property_interest: ['propertyinterest', 'interest', 'property', 'requirement', 'lookingfor', 'enquiryfor', 'configuration', 'config'],
   budget: ['budgetrange', 'budget', 'pricerange', 'price'],
   budget_min: ['budgetmin', 'minbudget', 'budgetfrom', 'pricemin', 'minprice'],
   budget_max: ['budgetmax', 'maxbudget', 'budgetto', 'pricemax', 'maxprice'],
   source: ['leadsource', 'source', 'channel', 'medium', 'via'],
-  notes: ['notes', 'note', 'message', 'remarks', 'remark', 'comments', 'comment'],
+  notes: ['notes', 'note', 'message', 'remarks', 'remark', 'comments', 'comment', 'feedback'],
 } as const
 
 export type Field = keyof typeof ALIASES
@@ -112,8 +113,8 @@ export function parseRows(rows: SheetRow[], pipeline_id: string): Parsed[] {
       input: {
         name: name || 'Unknown', phone, pipeline_id, source: source(get(r, 'source')),
         email: get(r, 'email') || null, city: get(r, 'city') || null,
-        property_interest: get(r, 'property_interest') || null,
-        budget_min: min, budget_max: max, message: get(r, 'notes') || null,
+        property_interest: get(r, 'property_interest') || null, project: get(r, 'project') || null,
+        budget_min: min, budget_max: max, message: get(r, 'notes') || null, notes: get(r, 'notes') || null,
       },
     }
   })

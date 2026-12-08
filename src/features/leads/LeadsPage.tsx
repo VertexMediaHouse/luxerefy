@@ -49,7 +49,6 @@ import { useProperties } from '../properties/api'
 import { usePipelines } from '../pipeline/api'
 import { useSalesUsers } from '../sales-team/api'
 import { PipelineSetupModal, type SavedKanbanView } from '../pipeline/PipelineSetupModal'
-import { SOURCE_LABEL as SRC_LABELS } from '../../lib/labels'
 import { budget as fmtBudget } from '../../lib/format'
 import { stageLabel } from '../../lib/stages'
 
@@ -64,7 +63,7 @@ async function exportLeads(leads: ReturnType<typeof useLeads>['data']) {
       Name: l.contact.name,
       Phone: l.contact.phone,
       Email: l.contact.email ?? '',
-      Source: SRC_LABELS[l.source],
+      Source: SOURCE_LABEL[l.source],
       Stage: stageLabel(l.status),
       Properties: l.properties.map(p => p.title).join(', '),
       Budget: fmtBudget(l.budget_min, l.budget_max),
