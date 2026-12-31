@@ -151,6 +151,16 @@ export function findClash(t: Tables, task: Pick<Task, 'id' | 'assigned_to' | 'du
 }
 
 /**
+ * The lead whose name appears as a whole word in a task title. Catches a task titled
+ * "Kamlesh" saved with no lead linked, which then has no link to the lead's page.
+ */
+export function leadNamedIn<T extends { name: string }>(title: string, leads: T[]): T | null {
+  const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const t = ` ${words(title)} `
+  return leads.find(l => { const n = words(l.name); return n.length >= 3 && t.includes(` ${n} `) }) ?? null
+}
+
+/**
  * Ids of timed entries that overlap at least one other, so the calendar can flag a
  * double-booked slot that pre-dates the guard (seeded or imported data).
  * ponytail: O(n²) over the visible window only. Sweep by start time if a year ever renders at once.

@@ -1,7 +1,15 @@
 // Run: npm run check
 import assert from 'node:assert/strict'
-import { addedByMe, captureLead, entryOf, escalateTickets, findClash, goalProgress, isLost, isOpen, isWon, normalizePhone, overlappingIds, parse99acres, periodRange, slaDue } from './rules.ts'
+import { addedByMe, captureLead, entryOf, escalateTickets, findClash, goalProgress, isLost, isOpen, isWon, leadNamedIn, normalizePhone, overlappingIds, parse99acres, periodRange, slaDue } from './rules.ts'
 import type { Profile, Tables } from './types.ts'
+
+const named = [{ name: 'Kamlesh' }, { name: 'Kamlesh Solanki' }, { name: 'Raj' }, { name: 'Om' }]
+assert.equal(leadNamedIn('Kamlesh', named)?.name, 'Kamlesh')
+assert.equal(leadNamedIn('call kamlesh solanki!', named)?.name, 'Kamlesh')
+assert.equal(leadNamedIn('Rajkot site visit', named), null) // whole words only
+assert.equal(leadNamedIn('Call Om', named), null) // names under 3 letters are too noisy
+assert.equal(leadNamedIn('Follow up', named), null)
+assert.equal(leadNamedIn('Visit with Raj', named)?.name, 'Raj')
 
 assert.equal(normalizePhone('098765 43210'), '+919876543210')
 assert.equal(normalizePhone('+91-98765-43210'), '+919876543210')

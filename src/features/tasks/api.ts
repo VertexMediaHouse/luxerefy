@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { db, ok, respond, write, writeHooks } from '../../lib/db'
 import { supabase } from '../../lib/supabase'
-import { canSeeLead, canSeeTask, findClash, isManager, uid } from '../../lib/rules'
+import { canSeeLead, canSeeTask, findClash, isManager, leadNamedIn, uid } from '../../lib/rules'
 import { useUser } from '../../lib/session'
 import { dateTime } from '../../lib/format'
 import type { Task } from '../../lib/types'
@@ -57,6 +57,11 @@ export function useSaveTask() {
         if (input.ends_at && input.ends_at <= input.due_at) throw new Error('End time must be after the start')
         const lead = input.lead_id ? db.leads.find(l => l.id === input.lead_id) : null
         if (input.lead_id && (!lead || !canSeeLead(user, lead))) throw new Error('Lead not found')
+        if (!input.lead_id) {
+          const names = new Map(db.contacts.map(c => [c.id, c.name]))
+          const named = leadNamedIn(input.title, db.leads.filter(l => canSeeLead(user, l)).map(l => ({ name: names.get(l.contact_id) ?? '' })))
+          if (named) throw new Error(`"${named.name}" is a lead. Pick them in the Lead field so the task links to their page.`)
+        }
         const existing = db.tasks.find(t => t.id === id)
         if (id && (!existing || !canSeeTask(user, existing))) throw new Error('Task not found')
         const was = existing && { due_at: existing.due_at, ends_at: existing.ends_at }
