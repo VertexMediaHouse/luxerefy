@@ -52,8 +52,8 @@ const take = () => {
 /** PostgREST caps a response at 1000 rows, so read in pages. Without this, backups silently drop rows. */
 const PAGE = 1000
 async function selectAll(t: keyof Tables) {
-  // Fast first page read without count(*) overhead — covers 99%+ of tables in one query.
-  const first = await from(t).select('*').order('id').range(0, PAGE - 1)
+  // The count rides on the first page, so a big table costs two round trips, not three.
+  const first = await from(t).select('*', { count: 'exact' }).order('id').range(0, PAGE - 1)
   if (first.error) throw new Error(`${t}: ${first.error.message}`)
 
   // Single-page table: return immediately with zero extra network round-trips.
@@ -61,9 +61,8 @@ async function selectAll(t: keyof Tables) {
     return first.data ?? []
   }
 
-  // Large tables (1000+ rows): read total count and parallel fetch remaining pages.
-  const countRes = await from(t).select('*', { count: 'exact', head: true })
-  const n = Math.ceil((countRes.count ?? first.data.length) / PAGE)
+  // Large tables (1000+ rows): fetch the remaining pages in parallel.
+  const n = Math.ceil((first.count ?? first.data.length) / PAGE)
   const rest = await Promise.all(Array.from({ length: Math.max(0, n - 1) }, (_, i) =>
     from(t).select('*').order('id').range((i + 1) * PAGE, (i + 1) * PAGE + PAGE - 1)
   ))

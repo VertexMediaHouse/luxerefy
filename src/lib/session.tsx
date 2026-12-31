@@ -6,6 +6,7 @@ import { useLocation } from 'react-router'
 import { supabase } from './supabase'
 import { db, refresh } from './db'
 import { isManager } from './rules'
+import { Loading } from '../components/ui'
 import type { Profile } from './types'
 
 interface Ctx {
@@ -64,13 +65,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
       setReady(true)
     }
-    supabase.auth.getSession().then(async ({ data, error }) => {
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (error) return void supabase.auth.signOut({ scope: 'local' }).catch(() => {}).then(() => sync(null))
+      const id = data.session?.user.id ?? null
+      void sync(id)
       // getSession() trusts the saved token. Ask the server once whether the session is still alive:
       // a revoked one (signed out elsewhere, password changed, user deleted) must land on the login
       // screen, not half-work with data reads passing and the admin API refusing it.
-      const dead = !error && data.session && (await supabase.auth.getUser()).error?.name === 'AuthSessionMissingError'
-      if (error || dead) await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
-      void sync(error || dead ? null : data.session?.user.id ?? null)
+      // In parallel with the load, not before it (that cost a round trip on every boot): the sign-out
+      // fires onAuthStateChange, whose sync(null) starts later and so wins over the load above.
+      if (id) void supabase.auth.getUser().then(r => {
+        if (r.error?.name === 'AuthSessionMissingError') return supabase.auth.signOut({ scope: 'local' })
+      }).catch(() => {})
     })
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       const id = session?.user.id ?? null
@@ -146,7 +152,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     void supabase.auth.signOut({ scope: 'local' })
   }
 
-  if (!ready) return null
+  if (!ready) return <Loading />
 
   return (
     <SessionCtx.Provider
