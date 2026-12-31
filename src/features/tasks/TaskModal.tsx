@@ -8,6 +8,7 @@ import { loadCustomTypes } from './TasksPage'
 import { toLocalInput } from '../../lib/format'
 import type { Task, TaskKind, TaskPriority } from '../../lib/types'
 import { useLeads } from '../leads/api'
+import { NewLeadModal } from '../leads/LeadModals'
 import { useProperties } from '../properties/api'
 import { QUICK_DUE } from '../sales/SalesTaskModal'
 import { useDeleteTask, useSaveTask, useSetTaskStatus, type TaskInput } from './api'
@@ -33,6 +34,8 @@ function TaskForm({ task, defaults, onDone }: { task: Task | null; defaults: Par
   const init = { ...defaults, ...task }
   const [kind, setKind] = useState<TaskKind>(init.kind ?? 'follow_up')
   const [priority, setPriority] = useState<TaskPriority>(init.priority ?? 'normal')
+  const [leadId, setLeadId] = useState(init.lead_id ?? '')
+  const [addingLead, setAddingLead] = useState(false)
   const [due, setDue] = useState(() => toLocalInput(init.due_at ? new Date(init.due_at) : (() => { const d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0); return d })()))
   const timed = TIMED_KINDS.includes(kind)
   const manager = isManager(user)
@@ -62,6 +65,7 @@ function TaskForm({ task, defaults, onDone }: { task: Task | null; defaults: Par
   const status = (st: Task['status']) => task && setStatus.mutate({ id: task.id, status: st }, { onSuccess: onDone })
 
   return (
+    <>
     <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
       <Field label="Title *" className="sm:col-span-2"><input name="title" required defaultValue={init.title} className={inputCls} placeholder="Site visit with family" /></Field>
       <Field label="Type">
@@ -99,8 +103,8 @@ function TaskForm({ task, defaults, onDone }: { task: Task | null; defaults: Par
           </button>
         ))}
       </div>
-      <Field label="Lead">
-        <select name="lead_id" defaultValue={init.lead_id ?? ''} className={inputCls}>
+      <Field label="Lead" hint={<button type="button" onClick={() => setAddingLead(true)} className="font-medium text-blue-700 hover:underline">+ New lead</button>}>
+        <select name="lead_id" value={leadId} onChange={e => setLeadId(e.target.value)} className={inputCls}>
           <option value="">None</option>
           {leads.map(l => <option key={l.id} value={l.id}>{l.contact.name}</option>)}
         </select>
@@ -134,5 +138,8 @@ function TaskForm({ task, defaults, onDone }: { task: Task | null; defaults: Par
         <Button type="submit" loading={save.isPending}>{task ? 'Save' : 'Create'}</Button>
       </div>
     </form>
+    {/* Outside the form: React bubbles submit, so a nested form would create the task too. */}
+    <NewLeadModal open={addingLead} onClose={() => setAddingLead(false)} onCreated={l => setLeadId(l.id)} />
+    </>
   )
 }

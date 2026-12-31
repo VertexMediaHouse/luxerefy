@@ -7,6 +7,7 @@ import { TASK_KIND_LABEL, TIMED_KINDS } from '../../lib/labels'
 import { toLocalInput } from '../../lib/format'
 import { isOpen } from '../../lib/rules'
 import { useSaveTask } from '../tasks/api'
+import { NewLeadModal } from '../leads/LeadModals'
 import type { Task, TaskKind, TaskPriority } from '../../lib/types'
 
 const at = (daysAhead: number, hour: number) => {
@@ -51,6 +52,7 @@ export function SalesTaskModal({
   const [dueAt, setDueAt] = useState('')
   const [endsAt, setEndsAt] = useState('')
   const [status, setStatus] = useState<Task['status']>('pending')
+  const [addingLead, setAddingLead] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -142,7 +144,7 @@ export function SalesTaskModal({
           </div>
         </div>
 
-        <Field label="Lead">
+        <Field label="Lead" hint={<button type="button" onClick={() => setAddingLead(true)} className="font-medium text-blue-700 hover:underline">+ New lead</button>}>
           <select value={leadId} onChange={e => setLeadId(e.target.value)} className={inputCls}>
             <option value="">No linked lead</option>
             {myLeads.map(l => (
@@ -250,6 +252,8 @@ export function SalesTaskModal({
           </div>
         </div>
       </form>
+      {/* Outside the form: React bubbles submit. Assigned to me, since the picker only lists my leads. */}
+      <NewLeadModal open={addingLead} onClose={() => setAddingLead(false)} assignTo={user.id} onCreated={l => setLeadId(l.id)} />
     </Modal>
   )
 }

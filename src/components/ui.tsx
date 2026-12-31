@@ -198,7 +198,8 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      // React bubbles `close` up the tree, so a nested modal closing would close this one too.
+      onClose={e => e.target === e.currentTarget && onClose()}
       onClick={e => e.target === ref.current && onClose()}
       className={`m-auto w-[calc(100%-2rem)] ${wide ? 'max-w-2xl' : 'max-w-lg'} rounded-xl bg-white p-0 shadow-pop border border-slate-200 backdrop:bg-black/40`}
     >

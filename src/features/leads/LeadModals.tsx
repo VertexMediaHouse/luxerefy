@@ -8,18 +8,20 @@ import { useProperties } from '../properties/api'
 import { useCreateLead } from './api'
 import { useBase, useUser } from '../../lib/session'
 import { isManager } from '../../lib/rules'
+import { db } from '../../lib/db'
 
-type ModalProps = { open: boolean; onClose: () => void; assignTo?: string; base?: string }
+/** onCreated: hand the lead back (e.g. to link a task) instead of opening its page. */
+type ModalProps = { open: boolean; onClose: () => void; assignTo?: string; base?: string; onCreated?: (lead: Lead) => void }
 
-export function NewLeadModal({ open, onClose, assignTo, base }: ModalProps) {
+export function NewLeadModal({ open, onClose, assignTo, base, onCreated }: ModalProps) {
   const user = useUser()
   const root = useBase()
   assignTo ??= isManager(user) ? undefined : user.id
   base ??= `${root}/leads`
-  return <Modal open={open} onClose={onClose} title="New lead" wide><NewLeadForm onClose={onClose} assignTo={assignTo} base={base} /></Modal>
+  return <Modal open={open} onClose={onClose} title="New lead" wide><NewLeadForm onClose={onClose} assignTo={assignTo} base={base} onCreated={onCreated} /></Modal>
 }
 
-function NewLeadForm({ onClose, assignTo, base }: { onClose: () => void; assignTo?: string; base: string }) {
+function NewLeadForm({ onClose, assignTo, base, onCreated }: { onClose: () => void; assignTo?: string; base: string; onCreated?: (lead: Lead) => void }) {
   const nav = useNavigate()
   const { data: properties = [] } = useProperties()
   const create = useCreateLead()
@@ -48,7 +50,14 @@ function NewLeadForm({ onClose, assignTo, base }: { onClose: () => void; assignT
         budget_min: cr('budget_min'), budget_max: cr('budget_max'), city: s('city') || null,
         referral_detail: s('referral_detail') || null, notes: s('notes') || null, message: s('notes') || null,
       },
-      { onSuccess: ({ lead, created }) => (created ? (onClose(), nav(`${base}/${lead.id}`)) : setDup(lead)) },
+      {
+        onSuccess: ({ lead, created }) => {
+          // A number with an open lead I can see hands back that lead, so the task links to it.
+          if (onCreated && (created || db.leads.some(l => l.id === lead.id))) return onCreated(lead), onClose()
+          if (created) return onClose(), nav(`${base}/${lead.id}`)
+          setDup(lead)
+        },
+      },
     )
   }
 
