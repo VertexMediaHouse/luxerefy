@@ -38,8 +38,8 @@ export function seed(): Tables {
   ]
 
   const amenities = ['Private pool', 'Clubhouse', 'Gymnasium', 'Home automation', '24×7 security', 'EV charging', 'Landscaped garden', 'Concierge', 'Staff quarters', 'Power backup']
-  const prop = (slug: string, p: Omit<Property, 'id' | 'slug' | 'city' | 'created_at' | 'updated_at'>, age: number): Property =>
-    ({ id: 'p-' + slug, slug, city: 'Ahmedabad', created_at: at(-age), updated_at: at(-age / 2), ...p })
+  const prop = (slug: string, p: Omit<Property, 'id' | 'slug' | 'city' | 'lat' | 'lng' | 'created_at' | 'updated_at'>, age: number): Property =>
+    ({ id: 'p-' + slug, slug, city: 'Ahmedabad', lat: null, lng: null, created_at: at(-age), updated_at: at(-age / 2), ...p })
 
   const properties: Property[] = [
     // The CP landing page for the Venus Infrastructure launch: /p/the-universe?cp=<partner>

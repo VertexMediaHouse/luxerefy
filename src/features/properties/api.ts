@@ -5,6 +5,7 @@ import { isManager } from '../../lib/rules'
 import { useUser } from '../../lib/session'
 import { slugify } from '../../lib/format'
 import type { Property } from '../../lib/types'
+import { uploadImages } from '../../lib/images'
 
 export type PropertyInput = Omit<Property, 'id' | 'slug' | 'created_at' | 'updated_at'>
 
@@ -33,6 +34,7 @@ export function useSaveProperty() {
     mutationFn: ({ id, input }: { id?: string; input: PropertyInput }) =>
       write(async () => {
         if (!input.title.trim()) throw new Error('Title is required')
+        input = { ...input, images: await uploadImages(input.images, 'property-images') }
         if (id) {
           const res = ok(await supabase.from('properties').update(input).eq('id', id).select().single()) as Property
           const idx = db.properties.findIndex(p => p.id === id)

@@ -52,7 +52,10 @@ export interface Property {
   id: string; slug: string; title: string; project: string; config: string; area_sqft: number; price: number
   segment: PropertySegment; category: PropertyCategory
   locality: string; city: string; description: string; amenities: string[]; specs: Record<string, string>
-  images: string[]; status: PropertyStatus; is_public: boolean; created_at: string; updated_at: string
+  images: string[]; status: PropertyStatus; is_public: boolean
+  /** Map pin; null = not placed yet, kept off the map. */
+  lat: number | null; lng: number | null
+  created_at: string; updated_at: string
 }
 
 export interface Lead {

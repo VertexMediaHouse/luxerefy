@@ -2,8 +2,12 @@
 // public/api/admin/sales-users.php — change both together. Lead assignment is not here: it is the
 // assign_leads() SQL function, called straight from the browser.
 import type { IncomingMessage, ServerResponse } from 'http'
+import { request } from 'node:https'
+import { Resolver } from 'node:dns'
+import type { LookupFunction } from 'node:net'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { loadEnv } from 'vite'
+import { shortMapsLink } from '../features/properties/geo.ts'
 
 const MANAGER_ROLES = ['owner', 'admin', 'manager']
 const BAN_FOREVER = '876000h'
@@ -50,8 +54,41 @@ async function setActive(sb: SupabaseClient, id: string, active: boolean) {
   }
 }
 
+// Some ISP resolvers (Jio, here) answer goo.gl with an address that never connects; ask public DNS instead.
+const publicDns = new Resolver()
+publicDns.setServers(['8.8.8.8', '1.1.1.1'])
+const publicLookup = ((host: string, opts: { all?: boolean }, cb: (...a: unknown[]) => void) =>
+  publicDns.resolve4(host, (err, ips) => opts?.all ? cb(err, ips?.map(address => ({ address, family: 4 }))) : cb(err, ips?.[0], 4))) as unknown as LookupFunction
+
+const redirectOf = (url: string) => new Promise<string | null>((done, fail) => {
+  const req = request(url, { lookup: publicLookup, timeout: 8000 }, r => { r.resume(); done(r.headers.location ?? null) })
+  req.on('timeout', () => req.destroy(new Error('timed out'))).on('error', fail).end()
+})
+
+/**
+ * GET /api/maps-link?url=<maps.app.goo.gl link> -> { url: the full Google Maps URL }, which carries the coordinates.
+ * A browser can't read a cross-site redirect, so the server follows it. Production: public/api/maps-link.php,
+ * change both together. Only shortMapsLink()'s rebuilt Google URL is ever requested.
+ */
+async function expandMapsLink(req: IncomingMessage, res: ServerResponse) {
+  let next = shortMapsLink(new URL(req.url || '', 'http://x').searchParams.get('url') ?? '')
+  if (!next) return sendJson(res, 400, { error: 'Not a Google Maps short link.' })
+  try {
+    // A short link can hop to another short link; stop at the first real Maps URL.
+    for (let hop = 0; hop < 3 && shortMapsLink(next) === next; hop++) {
+      const loc = await redirectOf(next)
+      if (!loc) return sendJson(res, 404, { error: 'That short link did not lead anywhere. Check it opens in Google Maps.' })
+      next = new URL(loc, next).href
+    }
+    sendJson(res, 200, { url: next })
+  } catch (e) {
+    sendJson(res, 502, { error: `Could not open the short link (${(e as Error).message}). Paste the full address-bar URL instead.` })
+  }
+}
+
 export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, next: () => void) {
   const pathname = (req.url || '').split('?')[0]
+  if (pathname === '/api/maps-link' && req.method === 'GET') return expandMapsLink(req, res)
   if (pathname === '/api/admin/ticket-email' && req.method === 'POST') return ticketEmail(req, res)
   if (!pathname.startsWith('/api/admin/sales-users')) return next()
   const method = req.method || 'GET'

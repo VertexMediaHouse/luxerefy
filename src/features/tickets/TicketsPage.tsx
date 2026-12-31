@@ -5,6 +5,7 @@ import { TICKET_STATUS_LABEL, TICKET_STATUS_TONE } from '../../lib/labels'
 import { dateTime, relative } from '../../lib/format'
 import { useUser } from '../../lib/session'
 import type { TicketStatus } from '../../lib/types'
+import { shrink } from '../../lib/images'
 import { useCreateTicket, useDeleteTicket, useEditTicket, useTickets, useUpdateTicket, type TicketRow } from './api'
 
 export const ticketNo = (n: number) => `#TK-${String(n).padStart(3, '0')}`
@@ -210,20 +211,6 @@ function TicketDetail({ t, onDeleted }: { t: TicketRow; onDeleted: () => void })
 
 const MAX_IMAGES = 5
 
-/**
- * Images are saved inline on the ticket row, so shrink them first (a screenshot lands around 100-300 KB).
- * ponytail: data URLs in tickets.images, like properties.images. Move to a storage bucket if tickets get heavy.
- */
-async function shrink(file: File): Promise<string> {
-  const img = await createImageBitmap(file)
-  const k = Math.min(1, 1600 / Math.max(img.width, img.height))
-  const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) })
-  const g = c.getContext('2d')!
-  g.fillStyle = '#fff' // JPEG has no alpha: transparent PNG areas would turn black
-  g.fillRect(0, 0, c.width, c.height)
-  g.drawImage(img, 0, 0, c.width, c.height)
-  return c.toDataURL('image/jpeg', 0.8)
-}
 
 /** Raise a ticket, or edit one already raised (`t`). */
 function TicketForm({ t, onDone }: { t?: TicketRow; onDone: () => void }) {
@@ -240,7 +227,7 @@ function TicketForm({ t, onDone }: { t?: TicketRow; onDone: () => void }) {
     setAdding(true)
     setImgError('')
     try {
-      const urls = await Promise.all(picked.map(shrink))
+      const urls = await Promise.all(picked.map(f => shrink(f)))
       setImages(prev => [...prev, ...urls].slice(0, MAX_IMAGES))
     } catch {
       setImgError('That image could not be read. Try a PNG or JPG.')

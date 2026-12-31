@@ -38,7 +38,7 @@ import { stagesOf } from '../../lib/stages'
 import { budget, prettyPhone, relative } from '../../lib/format'
 import type { LeadStatus } from '../../lib/types'
 import { db } from '../../lib/db'
-import { interestOf, useDeleteLeads, useLeads } from './api'
+import { interestOf, useDeleteLeads, useLeads, useLinkProperty, useMoveLead, useSetLeadsSource } from './api'
 import { LeadBoard } from './LeadBoard'
 import { NewLeadModal } from './LeadModals'
 import { ImportLeadsModal } from './ImportModal'
@@ -50,9 +50,12 @@ import { usePipelines } from '../pipeline/api'
 import { useSalesUsers } from '../sales-team/api'
 import { PipelineSetupModal, type SavedKanbanView } from '../pipeline/PipelineSetupModal'
 import { budget as fmtBudget } from '../../lib/format'
-import { stageLabel } from '../../lib/stages'
+import { stage, stageLabel } from '../../lib/stages'
 
 const VIEWS_STORAGE_KEY = 'luxerefy-custom-kanban-views'
+// Native selects in the dark bulk bar; options forced dark-on-white or Chrome draws them white-on-white.
+const barSelect =
+  'h-9 rounded-lg border border-white/20 bg-white/10 px-2.5 text-sm text-white hover:bg-white/20 disabled:opacity-60 [&_option]:text-slate-900 [&_optgroup]:text-slate-900'
 
 async function exportLeads(leads: ReturnType<typeof useLeads>['data']) {
   if (!leads?.length) return
@@ -96,6 +99,13 @@ export function LeadsPage() {
   const [sourcesOpen, setSourcesOpen] = useState(false)
   const [rawSelected, setSelectedIds] = useState<Set<string>>(new Set())
   const delMany = useDeleteLeads()
+  const moveMany = useMoveLead()
+  const setSource = useSetLeadsSource()
+  const linkProperty = useLinkProperty()
+  const bulkDone = {
+    onSuccess: () => setSelectedIds(new Set()),
+    onError: (e: unknown) => alert(e instanceof Error ? e.message : 'Update failed'),
+  }
 
   // Saved board layouts live in localStorage
   const [views, setViews] = useState<SavedKanbanView[]>(() => {
@@ -363,20 +373,95 @@ export function LeadsPage() {
 
       {/* Floating bulk action bar: fixed at the bottom so selecting never shifts the table */}
       {!isSalesMode && selectedIds.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-slate-900 px-4 py-2.5 text-white shadow-2xl">
+        <div className="fixed bottom-6 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-3 rounded-xl bg-slate-900 px-4 py-2.5 text-white shadow-2xl">
           <div className="flex items-center gap-2 text-sm font-medium whitespace-nowrap">
             <span className="flex size-6 items-center justify-center rounded-full bg-blue-600 text-xs font-bold">
               {selectedIds.size}
             </span>
             <span>selected</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <Button
               variant="secondary"
               className="bg-white/10 text-white border-white/20 hover:bg-white/20"
               onClick={() => setModal('assign')}
             >
               <UserCheck className="size-4 text-blue-400" /> Assign To…
+            </Button>
+            <select
+              value=""
+              disabled={moveMany.isPending}
+              onChange={e => {
+                const s = stage(e.target.value)
+                if (!s) return
+                let reason: string | undefined
+                if (s.kind === 'lost') {
+                  const r = prompt(`Why were these ${selectedIds.size} lead(s) lost? (Cancel to leave them where they are)`)
+                  if (r === null) return
+                  reason = r.trim() || undefined
+                }
+                moveMany.mutate({ id: Array.from(selectedIds), status: s.id, reason }, bulkDone)
+              }}
+              className={barSelect}
+              aria-label="Move selected leads to stage"
+            >
+              <option value="" disabled>
+                {moveMany.isPending ? 'Moving…' : 'Move to stage…'}
+              </option>
+              {pipes.map(p => {
+                const opts = stagesOf(p.id).map(s => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))
+                // Group by pipeline only when there is more than one to tell apart.
+                return pipes.length > 1 ? (
+                  <optgroup key={p.id} label={p.name}>
+                    {opts}
+                  </optgroup>
+                ) : (
+                  opts
+                )
+              })}
+            </select>
+            <select
+              value=""
+              disabled={setSource.isPending}
+              onChange={e => setSource.mutate({ ids: Array.from(selectedIds), source: e.target.value }, bulkDone)}
+              className={barSelect}
+              aria-label="Change source of selected leads"
+            >
+              <option value="" disabled>
+                {setSource.isPending ? 'Saving…' : 'Change source…'}
+              </option>
+              {Object.entries(SOURCE_LABEL).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+            <select
+              value=""
+              disabled={linkProperty.isPending || !properties.length}
+              onChange={e => linkProperty.mutate({ ids: Array.from(selectedIds), property_id: e.target.value }, bulkDone)}
+              className={`${barSelect} max-w-48`}
+              aria-label="Link a property to selected leads"
+            >
+              <option value="" disabled>
+                {linkProperty.isPending ? 'Linking…' : 'Link property…'}
+              </option>
+              {properties.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.title}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="secondary"
+              className="bg-white/10 text-white border-white/20 hover:bg-white/20"
+              onClick={() => void exportLeads(rows.filter(r => selectedIds.has(r.id)))}
+            >
+              <Download className="size-4 text-emerald-400" /> Export
             </Button>
             <Button
               variant="secondary"

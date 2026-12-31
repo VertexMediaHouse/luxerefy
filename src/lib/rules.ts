@@ -61,6 +61,8 @@ export interface CaptureInput {
   budget_min?: number | null; budget_max?: number | null; city?: string | null
   external_ref?: string | null; referral_detail?: string | null; message?: string | null; notes?: string | null
   assigned_to?: string | null
+  /** When the enquiry first came in (a sheet's Date column). Staff only, never later than now; else now. */
+  created_at?: string | null
 }
 
 /** 99acres arrives as JSON (lead push / email parser) or a raw SMS body (SMS forwarder app). */
@@ -115,6 +117,7 @@ export function captureLead(t: Tables, input: CaptureInput, actor: Profile | nul
 
   const pipeline_id = input.pipeline_id || defaultPipelineId(t)
   const owner = soleOwner(t)
+  const born = actor && input.created_at && input.created_at < at ? input.created_at : at
   const lead: Lead = {
     id: uid(), contact_id: contact.id, source: input.source, pipeline_id, status: entryOf(pipeline_id),
     property_ids: (input.property_ids ?? []).filter(Boolean),
@@ -123,11 +126,11 @@ export function captureLead(t: Tables, input: CaptureInput, actor: Profile | nul
     city: input.city ?? null, external_ref: input.external_ref ?? null,
     referral_detail: (input.source === 'referral' || input.source === 'sales_form') ? input.referral_detail?.trim() || null : null,
     notes: input.notes?.trim() ?? '',
-    lost_reason: null, created_at: at, updated_at: at,
+    lost_reason: null, created_at: born, updated_at: at,
     assigned_to: input.assigned_to || (owner?.id ?? null),
   }
   t.leads.push(lead)
-  logActivity(t, lead.id, 'created', `Lead captured from ${via}`, actorId, at)
+  logActivity(t, lead.id, 'created', `Lead captured from ${via}`, actorId, born)
 
   // Portal leads get a first call booked for the next morning so nothing sits untouched.
   if (input.source === '99acres' && lead.assigned_to) {

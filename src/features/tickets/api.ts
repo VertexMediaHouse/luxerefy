@@ -1,8 +1,9 @@
 ﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cron, db, ok, respond, write } from '../../lib/db'
 import { supabase } from '../../lib/supabase'
-import { canSeeTicket, soleOwner, uid } from '../../lib/rules'
+import { canSeeTicket, soleOwner } from '../../lib/rules'
 import { useUser } from '../../lib/session'
+import { uploadImages } from '../../lib/images'
 import type { Profile, Ticket, TicketStatus } from '../../lib/types'
 
 const name = (id?: string | null) => (id ? db.profiles.find(p => p.id === id)?.full_name ?? null : null)
@@ -44,13 +45,7 @@ type TicketInput = { title: string; description: string; images: string[] }
 async function clean(f: TicketInput) {
   if (!f.title.trim()) throw new Error('Enter a subject')
   if (!f.description.trim()) throw new Error('Enter a body description')
-  const images = await Promise.all(f.images.map(async src => {
-    if (!src.startsWith('data:')) return src
-    const path = `${uid()}.jpg`
-    const up = await supabase.storage.from('ticket-images').upload(path, await (await fetch(src)).blob(), { contentType: 'image/jpeg' })
-    if (up.error) throw new Error(`Could not upload the image: ${up.error.message}`)
-    return supabase.storage.from('ticket-images').getPublicUrl(path).data.publicUrl
-  }))
+  const images = await uploadImages(f.images, 'ticket-images')
   return { title: f.title.trim(), description: f.description.trim(), images }
 }
 

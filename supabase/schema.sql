@@ -71,6 +71,9 @@ create table if not exists properties (
   images text[] not null default '{}',
   status text not null default 'available' check (status in ('available', 'reserved', 'sold', 'off_market')),
   is_public boolean not null default false,
+  -- Map pin. Null until someone drops one; such a listing is simply left off the map.
+  lat double precision check (lat between -90 and 90),
+  lng double precision check (lng between -180 and 180),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -248,6 +251,28 @@ create table if not exists audit_log (
   created_at timestamptz not null default now()
 );
 
+-- WhatsApp inbox: imported chat exports, grouped by the manager, reviewed before any become leads.
+create table if not exists wa_groups (
+  id text primary key default gen_random_uuid()::text,
+  name text not null,
+  created_by uuid references profiles(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists wa_chats (
+  id text primary key default gen_random_uuid()::text,
+  group_id text not null references wa_groups(id) on delete cascade,
+  name text not null,
+  messages jsonb not null default '[]', -- [{date, sender, text}] as parsed from the export
+  message_count int not null default 0,
+  phones jsonb not null default '{}', -- sender name key -> mobile, from a contacts .vcf
+  status text not null default 'new' check (status in ('new', 'converted', 'dismissed')),
+  lead_count int not null default 0,
+  created_by uuid references profiles(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists wa_chats_group on wa_chats(group_id);
+
 -- ───────────────────── additive column migrations ─────────────────────
 -- "create table if not exists" above skips the whole statement on a project that already has the
 -- table, so a column added to this file later never reaches an existing database. Each column added
@@ -265,6 +290,8 @@ alter table tasks add column if not exists description text not null default '';
 alter table tasks add column if not exists priority text not null default 'normal' check (priority in ('low', 'normal', 'high', 'urgent'));
 alter table tasks add column if not exists completed_at timestamptz;
 alter table tickets add column if not exists images text[] not null default '{}';
+alter table properties add column if not exists lat double precision check (lat between -90 and 90);
+alter table properties add column if not exists lng double precision check (lng between -180 and 180);
 
 -- ───────────────────────── 2. SEED DATA ─────────────────────────
 
@@ -273,7 +300,7 @@ insert into lead_sources (id, label, position) values
   ('99acres', '99acres', 0), ('magic_bricks', 'Magic Bricks', 1), ('social_media', 'Social media', 2),
   ('website', 'Website', 3), ('property_page', 'Property page', 4), ('print_ad', 'Print Ad', 5),
   ('jbn', 'JBN', 6), ('referral', 'Referral', 7), ('walk_in', 'Walk-in', 8),
-  ('sales_form', 'Sales form', 9), ('other', 'Other', 10)
+  ('sales_form', 'Sales form', 9), ('other', 'Other', 10), ('whatsapp', 'WhatsApp', 11)
 on conflict (id) do nothing;
 
 -- leads.source used to be a fixed CHECK list. Any lead_sources row is valid now, and a source that
@@ -609,7 +636,7 @@ create trigger set_lead_groups_updated_at before update on lead_groups for each 
 create or replace function capture_leads(rows jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   r jsonb; result jsonb := '[]'; actor uuid := auth.uid(); owner_id uuid; assignee uuid;
-  ph text; src text; via text; c_id text; c_name text; l_id text; pl text; due timestamptz; props text[];
+  ph text; src text; via text; c_id text; c_name text; l_id text; pl text; due timestamptz; props text[]; born timestamptz;
 begin
   if actor is not null and not is_staff() then raise exception 'Your account is not active.'; end if;
   select id into owner_id from profiles where active order by (role = 'owner') desc limit 1;
@@ -643,17 +670,20 @@ begin
       assignee := coalesce(assignee, owner_id);
       select coalesce(array_agg(x), '{}') into props from jsonb_array_elements_text(
         case when jsonb_typeof(r->'property_ids') = 'array' then r->'property_ids' else '[]' end) x where x <> '';
+      -- A sheet's Date column becomes the lead's origin date. Staff only: a public form can't backdate,
+      -- and nobody can date a lead in the future.
+      born := least(coalesce(case when actor is not null then nullif(r->>'created_at', '')::timestamptz end, now()), now());
 
       insert into leads (contact_id, source, pipeline_id, status, property_ids, property_interest, locality, project, lead_type,
-                         budget_min, budget_max, city, assigned_to, external_ref, referral_detail, notes, raw_payload)
+                         budget_min, budget_max, city, assigned_to, external_ref, referral_detail, notes, raw_payload, created_at)
       values (c_id, src, pl, pl || '-new', props, nullif(r->>'property_interest', ''), nullif(r->>'locality', ''),
               nullif(r->>'project', ''), nullif(r->>'lead_type', ''),
               nullif(r->>'budget_min', '')::numeric, nullif(r->>'budget_max', '')::numeric, nullif(r->>'city', ''),
               assignee, nullif(r->>'external_ref', ''),
               case when src in ('referral', 'sales_form') then nullif(btrim(r->>'referral_detail'), '') end,
-              coalesce(btrim(r->>'notes'), ''), r->'raw_payload')
+              coalesce(btrim(r->>'notes'), ''), r->'raw_payload', born)
       returning id into l_id;
-      insert into lead_activities (lead_id, type, body, actor_id) values (l_id, 'created', 'Lead captured from ' || via, actor);
+      insert into lead_activities (lead_id, type, body, actor_id, created_at) values (l_id, 'created', 'Lead captured from ' || via, actor, born);
 
       -- Portal leads get a first call booked for 10 AM IST the next day so nothing sits untouched.
       if src = '99acres' and assignee is not null then
@@ -679,7 +709,7 @@ grant execute on function capture_leads(jsonb) to anon, authenticated;
 
 do $$ declare t text; p record; begin
   foreach t in array array['profiles','pipelines','stages','lead_sources','contacts','properties','leads','lead_activities',
-    'lead_assignment_history','lead_groups','lead_group_members','tasks','tickets','doc_folders','documents','goals','audit_log'] loop
+    'lead_assignment_history','lead_groups','lead_group_members','tasks','tickets','doc_folders','documents','goals','audit_log','wa_groups','wa_chats'] loop
     execute format('alter table %I enable row level security', t);
     for p in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
       execute format('drop policy %I on %I', p.policyname, t);
@@ -764,6 +794,10 @@ create policy add on documents for insert to authenticated with check (is_manage
 create policy edit on documents for update to authenticated using (is_manager());
 create policy remove on documents for delete to authenticated using (is_manager());
 
+-- WhatsApp inbox: managers only, like documents.
+create policy manager on wa_groups for all to authenticated using (is_manager()) with check (is_manager());
+create policy manager on wa_chats for all to authenticated using (is_manager()) with check (is_manager());
+
 -- Goals: everyone reads the team goal and their own; only managers write.
 create policy read on goals for select to authenticated using (is_manager() or user_id = auth.uid() or user_id is null);
 create policy add on goals for insert to authenticated with check (is_manager());
@@ -794,6 +828,13 @@ insert into storage.buckets (id, name, public) values ('ticket-images', 'ticket-
 drop policy if exists "crm ticket images upload" on storage.objects;
 create policy "crm ticket images upload" on storage.objects for insert to authenticated
   with check (bucket_id = 'ticket-images' and public.is_staff());
+
+-- Public bucket for property photos: the public listing pages show them. Managers upload. Photos used to
+-- sit inline in properties.images as data URLs, which every full-table read downloaded again.
+insert into storage.buckets (id, name, public) values ('property-images', 'property-images', true) on conflict do nothing;
+drop policy if exists "crm property images upload" on storage.objects;
+create policy "crm property images upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'property-images' and public.is_manager());
 
 -- Make the API see new tables and columns immediately (avoids PGRST205 "not in the schema cache").
 notify pgrst, 'reload schema';

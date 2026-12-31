@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
-import { Building2, CalendarDays, CheckSquare, Contact2, DatabaseBackup, Eye, EyeOff, FileText, LayoutDashboard, LifeBuoy, LogOut, Menu, Search, Settings, Target, Users, UserCog } from 'lucide-react'
+import { Building2, CalendarDays, CheckSquare, Contact2, DatabaseBackup, Eye, EyeOff, FileText, LayoutDashboard, LifeBuoy, LogOut, Menu, MessageCircle, Search, Settings, Target, Users, UserCog } from 'lucide-react'
 import { Reminders } from '../features/tasks/Reminders'
 import { useReminders } from '../features/tasks/api'
 import { useLeads } from '../features/leads/api'
@@ -27,6 +27,7 @@ const GROUPS: { group: string; items: Item[] }[] = [
     { to: '/contacts', label: 'Contacts', icon: Contact2, ownerOnly: true },
     { to: '/properties', label: 'Properties', icon: Building2 },
     { to: '/documents', label: 'Documents', icon: FileText },
+    { to: '/whatsapp', label: 'WhatsApp', icon: MessageCircle },
   ] },
   { group: 'Admin', items: [
     { to: '/sales-team', label: 'Teams', icon: UserCog },

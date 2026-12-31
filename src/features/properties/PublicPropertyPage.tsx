@@ -1,9 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { BedDouble, CheckCircle2, ChevronLeft, ChevronRight, Info, MapPin, Ruler } from 'lucide-react'
-import { Button, Card, ErrorText, Field, inputCls, Loading } from '../../components/ui'
+import { Badge, Button, Card, ErrorText, Field, inputCls, Loading } from '../../components/ui'
 import { Brand } from '../../components/Layout'
-import { PROPERTY_STATUS_LABEL } from '../../lib/labels'
+import { PROPERTY_STATUS_LABEL, PROPERTY_STATUS_TONE } from '../../lib/labels'
 import { askingPrice } from '../../lib/format'
 import type { Property } from '../../lib/types'
 import { usePublicProperty, useSubmitEnquiry } from './api'
@@ -72,6 +72,8 @@ function Listing({ p }: { p: Property }) {
   const [i, setI] = useState(0)
   const n = p.images.length
   const go = (d: number) => setI(x => (x + d + n) % n)
+  const place = [p.locality, p.city].filter(Boolean).join(', ')
+  const specs = Object.entries(p.specs).filter(([k, v]) => v && k !== 'Area unit' && k !== 'Video')
 
   return (
     <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
@@ -99,23 +101,26 @@ function Listing({ p }: { p: Property }) {
 
       <div className="mt-8 grid gap-10 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          <p className="text-sm font-semibold tracking-wide text-blue-700 uppercase">{p.project}</p>
-          <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900">{p.title}</h1>
-          <p className="mt-2 flex items-center gap-1.5 text-slate-500"><MapPin className="size-4" /> {p.locality}, {p.city}</p>
+          {p.project && <p className="mb-1 text-sm font-semibold tracking-wide text-blue-700 uppercase">{p.project}</p>}
+          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">{p.title}</h1>
+          {place && <p className="mt-2 flex items-center gap-1.5 text-slate-500"><MapPin className="size-4" /> {place}</p>}
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <span className="text-3xl font-extrabold text-ink">{askingPrice(p.price)}</span>
-            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">{PROPERTY_STATUS_LABEL[p.status]}</span>
+            <Badge tone={PROPERTY_STATUS_TONE[p.status]}>{PROPERTY_STATUS_LABEL[p.status]}</Badge>
           </div>
-          <div className="mt-6 flex flex-wrap gap-3 text-sm font-semibold text-slate-700">
-            <span className="inline-flex items-center gap-2 rounded-xl bg-slate-50 px-4 py-2.5 ring-1 ring-slate-200"><BedDouble className="size-4 text-blue-700" /> {p.config}</span>
-            <span className="inline-flex items-center gap-2 rounded-xl bg-slate-50 px-4 py-2.5 ring-1 ring-slate-200"><Ruler className="size-4 text-blue-700" /> {p.area_sqft.toLocaleString('en-IN')} {p.specs['Area unit'] ?? 'sq ft'} carpet <InfoTip text={SPEC_INFO['Carpet area']} /></span>
-          </div>
+          {(p.config || p.area_sqft > 0) && (
+            <div className="mt-6 flex flex-wrap gap-3 text-sm font-semibold text-slate-700">
+              {p.config && <span className="inline-flex items-center gap-2 rounded-xl bg-slate-50 px-4 py-2.5 ring-1 ring-slate-200"><BedDouble className="size-4 text-blue-700" /> {p.config}</span>}
+              {p.area_sqft > 0 && <span className="inline-flex items-center gap-2 rounded-xl bg-slate-50 px-4 py-2.5 ring-1 ring-slate-200"><Ruler className="size-4 text-blue-700" /> {p.area_sqft.toLocaleString('en-IN')} {p.specs['Area unit'] ?? 'sq ft'} carpet <InfoTip text={SPEC_INFO['Carpet area']} /></span>}
+            </div>
+          )}
 
           {p.description && <Section title="Overview"><p className="leading-relaxed whitespace-pre-line text-slate-600">{p.description}</p></Section>}
-          {Object.keys(p.specs).length > 0 && (
+          {specs.length > 0 && (
             <Section title="Specifications">
-              <dl className="grid gap-px overflow-hidden rounded-xl bg-slate-200 ring-1 ring-slate-200 sm:grid-cols-2">
-                {Object.entries(p.specs).filter(([k]) => k !== 'Area unit' && k !== 'Video').map(([k, v]) => (
+              {/* An odd last cell spans both columns, so no grey gap shows through the 1px grid lines. */}
+              <dl className="grid gap-px overflow-hidden rounded-xl bg-slate-200 ring-1 ring-slate-200 sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2">
+                {specs.map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-4 bg-white px-4 py-3 text-sm"><dt className="flex items-center gap-1.5 text-slate-500">{k}{SPEC_INFO[k] && <InfoTip text={SPEC_INFO[k]} />}</dt><dd className="text-right font-semibold text-slate-800">{v}</dd></div>
                 ))}
               </dl>

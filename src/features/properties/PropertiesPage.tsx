@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Building2, Check, Download, ExternalLink, ImageOff, Link2, Plus, Share2, Upload } from 'lucide-react'
+import { Building2, Check, Download, ExternalLink, ImageOff, Link2, Map as MapIcon, Plus, Share2, Upload } from 'lucide-react'
 import { Badge, Button, buttonCls, Card, Empty, Loading, PageHeader, SearchBox, Segmented, Tabs, inlineInputCls } from '../../components/ui'
 import { CATEGORIES, CATEGORY_LABEL, PROPERTY_STATUS_LABEL, PROPERTY_STATUS_TONE, SEGMENTS, SEGMENT_LABEL } from '../../lib/labels'
 import { askingPrice, propertyFacts } from '../../lib/format'
@@ -72,6 +72,7 @@ export function PropertiesPage() {
         <Button variant="secondary" onClick={() => void exportProperties(rows)}><Download className="size-4 text-slate-500" /> Export</Button>
         <Link to="/properties/new" className={buttonCls()}><Plus className="size-4" /> New property</Link>
         <Button variant="secondary" onClick={() => setShareOpen(true)}><Share2 className="size-4 text-slate-500" /> Share portfolio</Button>
+        <Link to="/properties/map" className={buttonCls('secondary')}><MapIcon className="size-4 text-slate-500" /> Map view</Link>
       </div>
 
       <ImportPropertiesModal open={importOpen} onClose={() => setImportOpen(false)} />

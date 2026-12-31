@@ -29,6 +29,9 @@ const IMPERSONATE_KEY = 'luxerefy_impersonated_user'
 export const useProfiles = () =>
   useQuery({ queryKey: ['profiles'], queryFn: () => Promise.resolve(db.profiles), initialData: () => db.profiles })
 
+/** Minimum gap between focus re-pulls. */
+const FOCUS_REFRESH_MS = 5 * 60_000
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null)
   // Only the id is stored; the profile is looked up fresh, and only a manager may impersonate.
@@ -81,11 +84,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => { live = false; sub.subscription.unsubscribe() }
   }, [qc])
 
-  // Leads arrive from outside this tab (public form, webhooks), so re-pull the mirror whenever the tab regains focus.
+  // Leads arrive from outside this tab (public form, webhooks), so re-pull them when the tab regains focus.
+  // Throttled and lead tables only: focus and visibilitychange both fire on every Alt-Tab, and re-pulling
+  // every table each time was the bulk of the project's Supabase egress.
   useEffect(() => {
+    let last = Date.now()
     const onFocus = () => {
-      if (document.visibilityState !== 'visible') return
-      refresh().then(() => { setProfiles([...db.profiles]); void qc.invalidateQueries() }).catch(() => {})
+      if (document.visibilityState !== 'visible' || Date.now() - last < FOCUS_REFRESH_MS) return
+      last = Date.now()
+      refresh(['leads', 'contacts', 'lead_activities', 'tasks', 'tickets'])
+        .then(() => void qc.invalidateQueries()).catch(() => {})
     }
     document.addEventListener('visibilitychange', onFocus)
     window.addEventListener('focus', onFocus)

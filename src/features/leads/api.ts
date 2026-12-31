@@ -5,8 +5,8 @@ import { canSeeLead, findClash, isManager, isLost, isOpen, isWon, uid, type Capt
 import { useUser } from '../../lib/session'
 import { stage, stageLabel } from '../../lib/stages'
 import { dateTime } from '../../lib/format'
-import { TASK_KIND_LABEL } from '../../lib/labels'
-import type { ActivityType, Lead, LeadStatus, LeadType, Profile, Property, Task, TaskKind } from '../../lib/types'
+import { SOURCE_LABEL, TASK_KIND_LABEL } from '../../lib/labels'
+import type { ActivityType, Lead, LeadSource, LeadStatus, LeadType, Profile, Property, Task, TaskKind } from '../../lib/types'
 
 const byNewest = (a: { created_at: string }, b: { created_at: string }) => b.created_at.localeCompare(a.created_at)
 
@@ -113,32 +113,35 @@ function ownLead(user: Profile, id: string) {
 }
 
 /**
- * One stage change, shared by the detail page's stepper and the board's drag-and-drop.
+ * One stage change for one or many leads, shared by the detail page's stepper, the board's
+ * drag-and-drop and the list's bulk bar. One update and one activity insert however many leads.
  * Dropping onto another pipeline's column moves the lead to that pipeline too.
  */
-async function applyStatus(user: Profile, id: string, status: LeadStatus, reason?: string) {
-  const l = ownLead(user, id)
-  if (l.status === status) return
+async function applyStatus(user: Profile, ids: string[], status: LeadStatus, reason?: string) {
+  const leads = ids.map(id => ownLead(user, id)).filter(l => l.status !== status)
+  if (!leads.length) return
   // Mirrors the partial unique index: one open lead per contact. Checked here for the clearer message;
   // the index is still the thing that actually enforces it.
-  if (!isOpen(l) && isOpen({ status }) && db.leads.some(o => o.id !== id && o.contact_id === l.contact_id && isOpen(o)))
-    throw new Error('This contact already has another open lead.')
+  const clash = isOpen({ status }) && leads.find(l => !isOpen(l) && db.leads.some(o => o.id !== l.id && o.contact_id === l.contact_id && isOpen(o)))
+  if (clash) throw new Error(`${db.contacts.find(c => c.id === clash.contact_id)?.name ?? 'This contact'} already has another open lead.`)
 
   const now = new Date().toISOString()
-  const contact = db.contacts.find(c => c.id === l.contact_id)
+  const pipeline_id = stage(status)?.pipeline_id // unknown stage: each lead keeps its own pipeline
 
   const ops: PromiseLike<unknown>[] = [
-    logRemote(id, 'status_change', `Stage changed from ${stageLabel(l.status)} to ${stageLabel(status)}${reason ? ` — ${reason}` : ''}`, user.id),
+    supabase.from('lead_activities').insert(leads.map(l => ({
+      lead_id: l.id, type: 'status_change' as ActivityType, meta: {}, actor_id: user.id,
+      body: `Stage changed from ${stageLabel(l.status)} to ${stageLabel(status)}${reason ? ` — ${reason}` : ''}`,
+    }))).then(ok),
     supabase.from('leads').update({
-      status, pipeline_id: stage(status)?.pipeline_id ?? l.pipeline_id,
+      status, ...(pipeline_id && { pipeline_id }),
       lost_reason: isLost({ status }) ? reason ?? null : null,
       updated_at: now,
-    }).eq('id', id).then(ok),
+    }).in('id', leads.map(l => l.id)).then(ok),
   ]
 
-  if (isWon({ status }) && contact?.kind === 'lead') {
-    ops.push(supabase.from('contacts').update({ kind: 'client' }).eq('id', contact.id).then(ok))
-  }
+  const toClient = isWon({ status }) ? leads.map(l => l.contact_id).filter(id => db.contacts.find(c => c.id === id)?.kind === 'lead') : []
+  if (toClient.length) ops.push(supabase.from('contacts').update({ kind: 'client' }).in('id', toClient).then(ok))
 
   await Promise.all(ops)
 }
@@ -148,25 +151,27 @@ async function applyStatus(user: Profile, id: string, status: LeadStatus, reason
  * failed save puts the lead back. Waiting for the round trip made the board feel stuck.
  */
 let movesInFlight = 0
-async function moveLead(user: Profile, id: string, status: LeadStatus, reason?: string) {
-  const l = ownLead(user, id)
+async function moveLead(user: Profile, ids: string[], status: LeadStatus, reason?: string) {
+  const leads = ids.map(id => ownLead(user, id))
   movesInFlight++
-  const before = { status: l.status, pipeline_id: l.pipeline_id, lost_reason: l.lost_reason, updated_at: l.updated_at }
-  const save = applyStatus(user, id, status, reason)
+  const before = leads.map(l => ({ status: l.status, pipeline_id: l.pipeline_id, lost_reason: l.lost_reason, updated_at: l.updated_at }))
+  const save = applyStatus(user, ids, status, reason)
   save.catch(() => {}) // handled below; stops an unhandled-rejection warning before the await
-  Object.assign(l, {
-    status, pipeline_id: stage(status)?.pipeline_id ?? l.pipeline_id,
-    lost_reason: isLost({ status }) ? reason ?? null : null, updated_at: new Date().toISOString(),
-  })
-  if (isWon({ status })) {
-    const contact = db.contacts.find(c => c.id === l.contact_id)
-    if (contact && contact.kind === 'lead') contact.kind = 'client'
+  for (const l of leads) {
+    Object.assign(l, {
+      status, pipeline_id: stage(status)?.pipeline_id ?? l.pipeline_id,
+      lost_reason: isLost({ status }) ? reason ?? null : null, updated_at: new Date().toISOString(),
+    })
+    if (isWon({ status })) {
+      const contact = db.contacts.find(c => c.id === l.contact_id)
+      if (contact && contact.kind === 'lead') contact.kind = 'client'
+    }
   }
   writeHooks.after()
   try {
     await save
   } catch (e) {
-    Object.assign(l, before)
+    leads.forEach((l, i) => Object.assign(l, before[i]))
     writeHooks.after()
     throw e
   } finally {
@@ -174,11 +179,12 @@ async function moveLead(user: Profile, id: string, status: LeadStatus, reason?: 
   }
 }
 
-/** Board drag-and-drop. Separate from useLeadActions because the card is not the open lead. */
+/** Board drag-and-drop and the list's bulk move. Separate from useLeadActions because the card is not the open lead. */
 export function useMoveLead() {
   const user = useUser()
   return useMutation({
-    mutationFn: ({ id, status, reason }: { id: string; status: LeadStatus; reason?: string }) => moveLead(user, id, status, reason),
+    mutationFn: ({ id, status, reason }: { id: string | string[]; status: LeadStatus; reason?: string }) =>
+      moveLead(user, [id].flat(), status, reason),
   })
 }
 
@@ -260,13 +266,54 @@ export function useDeleteLeads() {
   })
 }
 
+/** Timeline entries for many leads in one insert. */
+const logMany = (user: Profile, leads: Lead[], body: (l: Lead) => string) =>
+  supabase.from('lead_activities').insert(leads.map(l => ({ lead_id: l.id, type: 'note' as ActivityType, body: body(l), meta: {}, actor_id: user.id })))
+
+/** Bulk bar: one source for many leads. One update and one activity insert. */
+export function useSetLeadsSource() {
+  const user = useUser()
+  return useMutation({
+    mutationFn: ({ ids, source }: { ids: string[]; source: LeadSource }) =>
+      write(async () => {
+        const leads = ids.map(id => ownLead(user, id)).filter(l => l.source !== source)
+        if (!leads.length) return
+        ok(await supabase.from('leads').update({ source }).in('id', leads.map(l => l.id)))
+        ok(await logMany(user, leads, l => `Source changed from ${SOURCE_LABEL[l.source]} to ${SOURCE_LABEL[source]}`))
+      }),
+  })
+}
+
+/** Bulk bar: add one property to many leads, keeping the ones each is already linked to. */
+export function useLinkProperty() {
+  const user = useUser()
+  return useMutation({
+    mutationFn: ({ ids, property_id }: { ids: string[]; property_id: string }) =>
+      write(async () => {
+        const p = db.properties.find(p => p.id === property_id)
+        if (!p) throw new Error('Property not found')
+        const leads = ids.map(id => ownLead(user, id)).filter(l => !l.property_ids.includes(property_id))
+        if (!leads.length) return
+        // Each lead's list differs, so one update per distinct current list (most leads share [] or a few).
+        const groups = new Map<string, string[]>()
+        for (const l of leads) {
+          const k = JSON.stringify(l.property_ids)
+          groups.set(k, [...(groups.get(k) ?? []), l.id])
+        }
+        await Promise.all([...groups].map(([k, gids]) =>
+          supabase.from('leads').update({ property_ids: [...JSON.parse(k), property_id] }).in('id', gids).then(ok)))
+        ok(await logMany(user, leads, () => `Property added: ${p.title}`))
+      }),
+  })
+}
+
 export function useLeadActions(id: string) {
   const user = useUser()
   /** Bump the lead so "last activity" sorting stays honest. The set_leads_updated_at trigger supplies now(). */
   const touch = async () => ok(await supabase.from('leads').update({ updated_at: new Date().toISOString() }).eq('id', id))
   return {
     setStatus: useMutation({
-      mutationFn: ({ status, reason }: { status: LeadStatus; reason?: string }) => moveLead(user, id, status, reason),
+      mutationFn: ({ status, reason }: { status: LeadStatus; reason?: string }) => moveLead(user, [id], status, reason),
     }),
     log: useMutation({
       mutationFn: ({ type, body }: { type: 'call' | 'note' | 'text'; body: string }) =>

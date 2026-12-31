@@ -4,6 +4,7 @@ import { Button, ErrorText, Modal } from '../../components/ui'
 import { inr } from '../../lib/format'
 import type { PropertyCategory, PropertySegment, PropertyStatus } from '../../lib/types'
 import { useImportProperties, type PropertyInput } from './api'
+import { parseLatLng } from './geo'
 
 const MAX_ROWS = 2000
 const PREVIEW = 8
@@ -42,6 +43,7 @@ interface ParsedPropertyRow {
   title: string
   locality: string
   price: number
+  pinned: boolean
   input: PropertyInput | null
   error: string | null
 }
@@ -72,9 +74,13 @@ function parsePropertyRows(rows: SheetRow[]): ParsedPropertyRow[] {
     const desc = get(['description', 'details', 'notes', 'overview'])
     const amenitiesRaw = get(['amenities', 'features', 'facilities'])
     const amenities = amenitiesRaw ? amenitiesRaw.split(/[,;\n]+/).map(a => a.trim()).filter(Boolean) : []
+    // Exact headers only: a substring "lon" would match "Colony", "lat" would match "Plate".
+    const exact = (keys: string[]) => { const k = Object.keys(r).find(k => keys.includes(norm(k))); return k === undefined ? '' : String(r[k] ?? '').trim() }
+    const pin = parseLatLng(`${exact(['lat', 'latitude'])},${exact(['lng', 'lon', 'long', 'longitude'])}`)
+      ?? parseLatLng(exact(['coordinates', 'latlng', 'latlong', 'maplink', 'mapurl', 'googlemaps', 'googlemap', 'googlemapslink', 'map', 'pin']))
 
     if (!title) {
-      return { row, title: 'Untitled', locality, price, input: null, error: 'Property title is missing' }
+      return { row, title: 'Untitled', locality, price, pinned: false, input: null, error: 'Property title is missing' }
     }
 
     const input: PropertyInput = {
@@ -93,9 +99,11 @@ function parsePropertyRows(rows: SheetRow[]): ParsedPropertyRow[] {
       images: [],
       status: 'available' as PropertyStatus,
       is_public: true,
+      lat: pin?.lat ?? null,
+      lng: pin?.lng ?? null,
     }
 
-    return { row, title, locality, price, input, error: null }
+    return { row, title, locality, price, pinned: !!pin, input, error: null }
   })
 }
 
@@ -187,7 +195,7 @@ export function ImportPropertiesModal({ open, onClose }: { open: boolean; onClos
                 <FileSpreadsheet className="size-6" />
               </div>
               <p className="mt-3 text-sm font-semibold text-slate-900">Drag & drop your Excel or CSV file</p>
-              <p className="mt-1 text-xs text-slate-500">Supports .xlsx, .xls, .csv with columns for Title, Locality, Price, etc.</p>
+              <p className="mt-1 text-xs text-slate-500">Supports .xlsx, .xls, .csv with columns for Title, Locality, Price, etc. Add Latitude and Longitude (or a Google Maps link) to place listings on the map.</p>
               <label className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
                 <Upload className="size-3.5" />
                 Browse file
@@ -222,6 +230,7 @@ export function ImportPropertiesModal({ open, onClose }: { open: boolean; onClos
                       <th className="px-3 py-2">Title</th>
                       <th className="px-3 py-2">Locality</th>
                       <th className="px-3 py-2">Price</th>
+                      <th className="px-3 py-2">Map pin</th>
                       <th className="px-3 py-2">Status</th>
                     </tr>
                   </thead>
@@ -232,6 +241,7 @@ export function ImportPropertiesModal({ open, onClose }: { open: boolean; onClos
                         <td className="px-3 py-1.5 font-medium">{r.title}</td>
                         <td className="px-3 py-1.5 text-slate-500">{r.locality || '—'}</td>
                         <td className="px-3 py-1.5">{r.price ? inr(r.price) : '—'}</td>
+                        <td className="px-3 py-1.5">{r.pinned ? <Check className="size-3.5 text-emerald-600" /> : '—'}</td>
                         <td className="px-3 py-1.5">{r.input ? <span className="text-emerald-600 font-medium">Valid</span> : <span className="text-red-600">{r.error}</span>}</td>
                       </tr>
                     ))}

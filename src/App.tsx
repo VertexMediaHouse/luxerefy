@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 import { Layout } from './components/Layout'
 import { useSession } from './lib/session'
@@ -19,7 +19,14 @@ import { CalendarPage } from './features/calendar/CalendarPage'
 import { TasksPage } from './features/tasks/TasksPage'
 import { GoalsPage } from './features/goals/GoalsPage'
 import { DocumentsPage } from './features/documents/DocumentsPage'
+import { WhatsAppPage } from './features/whatsapp/WhatsAppPage'
 import { isManager, isSales } from './lib/rules'
+import { Loading } from './components/ui'
+
+// Map pages pull in maplibre (~1 MB): load them only when opened.
+const PropertyMapPage = lazy(() => import('./features/properties/PropertyMap').then(m => ({ default: m.PropertyMapPage })))
+const PublicMapPage = lazy(() => import('./features/properties/PropertyMap').then(m => ({ default: m.PublicMapPage })))
+const lazyPage = (node: ReactNode) => <Suspense fallback={<Loading />}>{node}</Suspense>
 import { SalesTeamPage } from './features/sales-team/SalesTeamPage'
 import { SalesUserDetailPage } from './features/sales-team/SalesUserDetailPage'
 
@@ -56,6 +63,7 @@ export function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/p/:slug" element={<PublicPropertyPage />} />
+      <Route path="/map" element={lazyPage(<PublicMapPage />)} />
       <Route path="/sales-form" element={<SalesFormPage />} />
 
       {/* Admin Protected Area */}
@@ -73,6 +81,7 @@ export function App() {
         <Route path="leads/:id" element={<LeadDetailPage />} />
         <Route path="properties" element={<PropertiesPage />} />
         <Route path="properties/new" element={<PropertyFormPage />} />
+        <Route path="properties/map" element={lazyPage(<PropertyMapPage />)} />
         <Route path="properties/:id" element={<PropertyFormPage />} />
         <Route path="contacts" element={<RequireOwner><ContactsPage /></RequireOwner>} />
         <Route path="contacts/:id" element={<RequireOwner><ContactDetailPage /></RequireOwner>} />
@@ -80,6 +89,7 @@ export function App() {
         <Route path="tasks" element={<TasksPage />} />
         <Route path="goals" element={<GoalsPage />} />
         <Route path="documents" element={<DocumentsPage />} />
+        <Route path="whatsapp" element={<WhatsAppPage />} />
         <Route path="tickets" element={<TicketsPage />} />
         <Route path="pipeline" element={<Navigate to="/leads?view=board" replace />} />
         <Route path="pipelines" element={<Navigate to="/leads?view=board&setup=1" replace />} />

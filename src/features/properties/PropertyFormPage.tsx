@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { lazy, Suspense, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { AirVent, Bath, Building2, Car, Dumbbell, ExternalLink, Fence, Flower2, Gamepad2, Heart, Heater, Key, Leaf, Lightbulb, Lock, ParkingCircle, ShieldCheck, Sparkles, Trash2, TreePine, Umbrella, UtensilsCrossed, Waves, Wifi, Wind, Zap } from 'lucide-react'
 import { Button, buttonCls, Card, CardHeader, Empty, ErrorText, Field, inputCls, Loading, PageHeader } from '../../components/ui'
@@ -10,6 +10,62 @@ import type { Property, PropertyCategory, PropertySegment, PropertyStatus } from
 import { shareUrl, useDeleteProperty, useProperty, useSaveProperty } from './api'
 import { CopyLinkButton } from './PropertiesPage'
 import { DocumentsPanel } from '../documents/DocumentParts'
+import { parseLatLng, shortMapsLink } from './geo'
+import { shrink } from '../../lib/images'
+
+// maplibre only downloads when the form is opened, not with the rest of the app.
+const PinPicker = lazy(() => import('./PropertyMap').then(m => ({ default: m.PinPicker })))
+
+function LocationCard({ pin, setPin }: { pin: { lat: number; lng: number } | null; setPin: (v: { lat: number; lng: number } | null) => void }) {
+  const [paste, setPaste] = useState('')
+  const [lookup, setLookup] = useState<{ busy: boolean; error: string }>({ busy: false, error: '' })
+  const latest = useRef('')
+  const parsed = parseLatLng(paste)
+  const short = !parsed && shortMapsLink(paste)
+
+  async function onPaste(v: string) {
+    setPaste(v)
+    latest.current = v
+    setLookup({ busy: false, error: '' })
+    const p = parseLatLng(v)
+    if (p) return setPin(p)
+    const link = shortMapsLink(v)
+    if (!link) return
+    // A short link only reveals its coordinates by redirecting; the server follows it for us.
+    setLookup({ busy: true, error: '' })
+    let error = ''
+    try {
+      const res = await fetch(`/api/maps-link?url=${encodeURIComponent(link)}`)
+      const body = await res.json().catch(() => ({}))
+      const pinned = res.ok ? parseLatLng(body.url ?? '') : null
+      if (latest.current !== v) return // the field changed while we waited
+      if (pinned) setPin(pinned)
+      else error = body.error || 'That link opens a place with no exact pin. Open it, then copy the full address-bar URL.'
+    } catch {
+      error = 'Could not reach the server to open the short link. Paste the full address-bar URL instead.'
+    }
+    if (latest.current === v) setLookup({ busy: false, error })
+  }
+  const hint = lookup.busy ? 'Opening the short link…' : lookup.error
+    || (paste && !parsed && !short ? 'No coordinates found. Paste a Google Maps link, or right-click the spot in Google Maps and copy the numbers.' : undefined)
+  return (
+    <Card>
+      <CardHeader title="Location on map" subtitle="Click the map to drop a pin, drag it to adjust. Listings without a pin stay off the property map." />
+      <div className="space-y-3 p-5">
+        <Field label="Or paste a Google Maps link / coordinates" hint={hint}>
+          <input value={paste} onChange={e => void onPaste(e.target.value)} className={inputCls} placeholder="https://maps.app.goo.gl/…  or  23.0412, 72.5101" />
+        </Field>
+        <Suspense fallback={<div className="h-72 animate-pulse rounded-lg bg-slate-100" />}>
+          <PinPicker value={pin} onChange={setPin} />
+        </Suspense>
+        <div className="flex items-center justify-between text-xs text-slate-500">
+          <span>{pin ? `${pin.lat}, ${pin.lng}` : 'No pin yet'}</span>
+          {pin && <button type="button" onClick={() => { setPin(null); setPaste('') }} className="font-semibold text-red-600 hover:underline">Remove pin</button>}
+        </div>
+      </div>
+    </Card>
+  )
+}
 
 export function PropertyFormPage() {
   const { id } = useParams()
@@ -79,15 +135,8 @@ function AmenityPicker({ initial }: { initial: string[] }) {
   )
 }
 
-// ponytail: data URLs in localStorage, cap ~2MB per image. Real storage when Supabase is connected.
-function readFiles(files: FileList): Promise<string[]> {
-  return Promise.all(Array.from(files).map(f => new Promise<string>((res, rej) => {
-    const r = new FileReader()
-    r.onload = () => res(r.result as string)
-    r.onerror = rej
-    r.readAsDataURL(f)
-  })))
-}
+// Shrunk here for the preview; useSaveProperty uploads them to storage, so no photo is stored inline.
+const readFiles = (files: FileList) => Promise.all(Array.from(files).map(f => shrink(f)))
 
 /** Spec keys owned by structured form fields; kept out of the free-form specs textarea. */
 const STRUCTURED_SPECS = ['Area unit', 'Built-up area', 'Super built-up area', 'Furnishing', 'Other rooms', 'Covered parking', 'Open parking', 'Total floors', 'On floor', 'Duplex', 'Availability', 'Price negotiable', 'Brokerage', 'Brokerage negotiable', 'Video']
@@ -103,6 +152,7 @@ function PropertyForm({ initial }: { initial: Property | null }) {
   const sp = (k: string) => initial?.specs[k] ?? ''
   const spNum = (k: string) => sp(k).replace(/[^\d.]/g, '')
   const [areaUnit, setAreaUnit] = useState(initial?.specs['Area unit'] === 'sq yd' ? 'sq yd' : 'sq ft')
+  const [pin, setPin] = useState(initial?.lat != null && initial.lng != null ? { lat: initial.lat, lng: initial.lng } : null)
   const [brokerageType, setBrokerageType] = useState(!initial?.specs['Brokerage'] ? '' : initial.specs['Brokerage'].includes('%') ? 'percent' : 'fixed')
   const handleFiles = async (files: FileList | null) => {
     if (!files?.length) return
@@ -141,6 +191,7 @@ function PropertyForm({ initial }: { initial: Property | null }) {
           amenities: s('amenities').split(',').map(a => a.trim()).filter(Boolean),
           specs: { ...Object.fromEntries(lines(s('specs')).filter(l => l.includes(':')).map(l => [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()])), ...structured },
           images: lines(images), status: s('status') as PropertyStatus, is_public: f.get('is_public') === 'on',
+          lat: pin?.lat ?? null, lng: pin?.lng ?? null,
         },
       },
       { onSuccess: p => !initial && nav(`/properties/${p.id}`, { replace: true }) },
@@ -218,6 +269,7 @@ function PropertyForm({ initial }: { initial: Property | null }) {
               </div>
             </div>
           </Card>
+          <LocationCard pin={pin} setPin={setPin} />
           <Card>
             <CardHeader title="Property details" />
             <div className="grid gap-4 p-5 sm:grid-cols-2">
